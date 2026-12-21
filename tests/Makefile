@@ -299,8 +299,8 @@ test_vtinput: test_vtinput.c ../src/vtinput.c ../src/vtinput.h $(VTCON)/engine/v
 test_vtshadow: test_vtshadow.c ../src/vtshadow.c ../src/vtshadow.h ../src/ansiscan.c ../src/ansiscan.h $(VTCON)/engine/vtengine.c
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-parameter -Ishim $(VTCONI) -o $@ test_vtshadow.c ../src/vtshadow.c ../src/ansiscan.c $(VTCON)/engine/vtengine.c
 
-test_vtpens: test_vtpens.c ../src/vtpens.c ../src/vtpens.h $(VTCON)/engine/vtengine.c
-	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-parameter -Ishim $(VTCONI) -o $@ test_vtpens.c ../src/vtpens.c $(VTCON)/engine/vtengine.c
+test_vtpens: test_vtpens.c ../src/vtpens.c ../src/vtpens.h $(VTCON)/engine/vtengine.c $(VTCON)/copper/ca.c
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-parameter -DPCP_HOST -Ishim -include exec/types.h $(VTCONI) -I$(VTCON)/copper -o $@ test_vtpens.c ../src/vtpens.c $(VTCON)/engine/vtengine.c $(VTCON)/copper/ca.c
 
 test_glyphraster: test_glyphraster.c ../src/glyphraster.c ../src/glyphraster.h $(VTCON)/render/glyphmap.c $(VTCON)/engine/vtengine.c
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-parameter -Ishim -I$(VTCON)/engine -I$(VTCON)/render -o $@ test_glyphraster.c ../src/glyphraster.c $(VTCON)/render/glyphmap.c $(VTCON)/engine/vtengine.c
@@ -315,9 +315,9 @@ test_vtdownload: test_vtdownload.c fake_dos.c ../src/vtdownload.c ../src/vtdownl
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -Ishim -o $@ test_vtdownload.c fake_dos.c ../src/vtdownload.c
 
 test_term_engine: test_term_engine.c fixtures/rip-icon.rip ../src/third_party/retro32-term/term-engine.c ../src/vtbuiltin.c ../src/vtpersonality.c ../src/glyphraster.c ../src/glyphraster.h ../src/screenfont.c ../src/vtpens.c ../src/vtinput.c ../src/vtinput.h ../src/vtdownload.c fake_dos.c ../src/site_prefs.c ../src/prefs_file.c ../src/palette.c \
-                  $(VTCON)/engine/vtengine.c $(VTCON)/render/glyphmap.c
-	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-parameter -D_DEFAULT_SOURCE -Ishim -I$(VTCON)/engine -I$(VTCON)/render \
-	      -o $@ test_term_engine.c ../src/glyphraster.c ../src/screenfont.c ../src/vtpersonality.c ../src/vtpens.c ../src/vtinput.c ../src/vtdownload.c fake_dos.c ../src/site_prefs.c ../src/prefs_file.c ../src/palette.c $(VTCON)/engine/vtengine.c $(VTCON)/render/glyphmap.c
+                  $(VTCON)/engine/vtengine.c $(VTCON)/render/glyphmap.c $(VTCON)/copper/ca.c
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-parameter -D_DEFAULT_SOURCE -DPCP_HOST -Ishim -include exec/types.h -I$(VTCON)/engine -I$(VTCON)/render -I$(VTCON)/copper \
+	      -o $@ test_term_engine.c ../src/glyphraster.c ../src/screenfont.c ../src/vtpersonality.c ../src/vtpens.c ../src/vtinput.c ../src/vtdownload.c fake_dos.c ../src/site_prefs.c ../src/prefs_file.c ../src/palette.c $(VTCON)/engine/vtengine.c $(VTCON)/render/glyphmap.c $(VTCON)/copper/ca.c
 
 # A PETSCII mode change (an Address Book entry starts or ends) must take the
 # full reopen on every renderer: OpenDisplay() drops the old mode's kept text

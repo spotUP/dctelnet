@@ -440,6 +440,8 @@ static BOOL VtReopenPending(void);         // below RequestDisplayReopen
 #include "vtbuiltin.c"
 
 static void ObtainWorkbenchPens(void);
+static void OpenOwnCopper(void);
+static void ReleaseWorkbenchPens(void);
 
 /**
  * @brief The built-in renderer's terminal: the text area of the terminal window.
@@ -454,14 +456,17 @@ static int BuiltinInit(void)
     // On the Workbench the ANSI colours are on 16 shared pens (the
     // RastPort path draws with them); on the own screen on pens 0-15.
     ObtainWorkbenchPens();
+    OpenOwnCopper();
     // A PETSCII session: the C64 font's 16x8 cells, 40 columns (OpenPetsciiFonts).
     res = term_init_area(scr, win->RPort, gzz ? x0 : win->LeftEdge, gzz ? y0 : win->TopEdge,
                          x0, y0, win->Width - win->BorderLeft - win->BorderRight,
                          win->Height - win->BorderTop - win->BorderBottom,
                          petsciiFont ? petsciiFont : ansiFont);
-    term_set_pens(ansiOwnPens ? ansiColourPens : NULL);
+    VtSetPens(ansiOwnPens ? ansiColourPens : NULL);
     if (res == 0)
         res = VtOpen();
+    if (res != 0)
+        ReleaseWorkbenchPens();     // console.device takes over: no copper left open
     return res;
 }
 
@@ -1022,6 +1027,13 @@ static void ScheduleKeepAlive(void)
               ? NowTicks() + (ULONG)prefs.AntiIdleMinutes * 60 * TICKS_PER_SECOND : 0);
 }
 
+// The copper colours go off and on by themselves (ca_flipped) without a
+// signal, so they are looked at while they are open.
+static void ScheduleCopperLook(void)
+{
+    Ticks_Set(&ticks, TICK_COPPER, vtCopper ? NowTicks() + VT_COPPER_LOOK : 0);
+}
+
 // Reopen the display when the C64 display it shows no longer matches what
 // the connection state and Terminal Type PETSCII want.
 static void SyncPetsciiDisplay(void)
@@ -1519,6 +1531,11 @@ static void TimerTick(void)
         pendingConnect = redialConnect;
         pendingConnect.active = TRUE;           // the main loop connects
     }
+    if (due & TICK_COPPER)
+    {
+        VtCopperTick();
+        ScheduleCopperLook();
+    }
     if ((due & TICK_NOP) && isConnected)
     {
         if (SshConn_Active())
@@ -1930,19 +1947,27 @@ static void LoadAnsiPalette(struct PrefsStruct *target)
         ShowAnsiColours(scr, target);
     else
         LoadRGB4(&scr->ViewPort, Prefs_Palette(target), 16);
+    if (vtCopper)               // the copper shows the ANSI colours: new ones, drawn by VtCopperTick
+    {
+        UWORD colours[16];
+
+        Palette_Get(target, colours);
+        VtCopperPalette(colours);
+        VtSetPens(NULL);
+    }
     VtRipColoursLost();         // the RIP colours on these pens are gone
 }
 
 // A RIP canvas shows colour i on the terminal's pen i exactly (SyncTERM does the same): the screen's
 // ANSI pens take the RIP palette, rgb[i] as 0xRRGGBB, whatever the user's ANSI palette is. FALSE where the
 // pens are not ours to set (a Workbench window) or hold colours, not pen numbers (an RTG screen over 8
-// bits): the caller keeps the nearest pen.
+// bits) or are the copper's (an own screen of 4 or 8 colours): the caller keeps the nearest pen.
 static BOOL VtRipShowColours(const ULONG rgb[16])
 {
     UBYTE plain[16];
     UWORD i;
 
-    if (STATE_IS_NOT(APP_FULLSCREEN) || TerminalIsTrueColour())
+    if (STATE_IS_NOT(APP_FULLSCREEN) || TerminalIsTrueColour() || vtCopper)
         return FALSE;
     for (i = 0; i < 16; i++)
         plain[i] = (UBYTE)i;
@@ -5695,30 +5720,117 @@ static void ClosePetsciiFonts(void)
 // The ANSI colours for ibmcon and the built-in renderer on the Workbench: 16
 // shared pens of exactly the renderer's colours (Palette_Get) from its palette
 // (V39), given back with ReleaseWorkbenchPens().
+#define ANSI_PENS_ALL   0xFFFFU
+#define ANSI_PENS_PAPER 0x0081U     // the paper (0) and the default text (7)
+static void ObtainAnsiPens(const UWORD colours[16], UWORD which)
+{
+    UWORD i;
+
+    for (i = 0; i < 16; i++)
+        if (!(which >> i & 1))
+            wbPenOwned[i] = FALSE;
+        else
+            ansiColourPens[i] = ObtainNearestPen(scr->ViewPort.ColorMap, Palette_RGB32(colours[i]),
+                                                 PRECISION_EXACT, &wbPenOwned[i]);
+}
+
+static void ReleaseAnsiPens(void)
+{
+    UWORD i;
+
+    for (i = 0; i < 16; i++)
+        if (wbPenOwned[i])
+            ReleasePen(scr->ViewPort.ColorMap, ansiColourPens[i]);
+}
+
+// The built-in renderer on a Workbench without a pen for every colour: the
+// copper shows the others, row by row. Its pens are taken before the ANSI
+// colours', which may not leave a free one. On 16 colours or fewer only the
+// paper and the default text take a shared pen (ObtainWorkbenchPens did), so
+// the Workbench keeps the others; the rest uses the pens there are. Refused
+// (graphics card, HAM, no copper time, ...): the nearest pens stay, as
+// without it.
+static void OpenCopperColours(const UWORD colours[16])
+{
+    UWORD i;
+    WORD why;
+    ULONG own = 0, rgb[3];
+    BOOL save = AppScreenDepth(scr) <= 4;
+
+    for (i = 0; i < 16 && !save; i++)
+    {
+        GetRGB32(scr->ViewPort.ColorMap, ansiColourPens[i], 1, rgb);
+        if (((rgb[0] >> 28) << 8 | (rgb[1] >> 28) << 4 | rgb[2] >> 28) != (colours[i] & 0xFFF))
+            break;
+    }
+    if (i == 16)
+        return;
+    if (ansiColourPens[0] < 32) own |= 1UL << ansiColourPens[0];
+    if (ansiColourPens[7] < 32) own |= 1UL << ansiColourPens[7];
+    ReleaseAnsiPens();
+    vtCopper = ca_open(win, VT_COPPER_PENS, own, &why);
+    ObtainAnsiPens(colours, vtCopper && save ? ANSI_PENS_PAPER : ANSI_PENS_ALL);
+    if (vtCopper)
+    {
+        VtCopperPalette(colours);
+        for (i = 0; i < 16 && save; i++)
+            if (!(ANSI_PENS_PAPER >> i & 1))
+                ansiColourPens[i] = Vt_NearestPen(vtRowShown, vtRowN, vtCopperRgb[i], -1);
+    }
+    ScheduleCopperLook();
+    TimerArm();
+}
+
+// The built-in renderer on DCTelnet's own screen of 2, 4 or 8 colours: every
+// pen but the paper (and on 8 colours the default text and two more) is the
+// copper's. Nothing but the text is drawn on the text's lines there.
+static void OpenOwnCopper(void)
+{
+    UWORD colours[16];
+    WORD why, depth = (WORD)AppScreenDepth(scr);
+
+    if (!STATE_IS(APP_RENDERER_BUILTIN) || !STATE_IS(APP_FULLSCREEN) || depth > 3
+        || GfxBase->LibNode.lib_Version < 39 || vtCopper)
+        return;
+    vtCopper = ca_open_own(win, depth < 3 ? 3 : VT_COPPER_PENS, depth < 3 ? 0 : 1UL << 7, &why);
+    if (!vtCopper)
+        return;
+    Palette_Get(&prefs, colours);
+    VtCopperPalette(colours);
+    ScheduleCopperLook();
+    TimerArm();
+}
+
 static void ObtainWorkbenchPens(void)
 {
-    UWORD i, colours[16];
+    UWORD colours[16];
 
     if (!STATE_IS(APP_RENDERER_IBMCON_DEVICE | APP_RENDERER_BUILTIN) || STATE_IS(APP_FULLSCREEN)
         || GfxBase->LibNode.lib_Version < 39 || wbPensObtained)
         return;
     Palette_Get(&prefs, colours);
-    for (i = 0; i < 16; i++)
-        ansiColourPens[i] = ObtainNearestPen(scr->ViewPort.ColorMap, Palette_RGB32(colours[i]),
-                                             PRECISION_EXACT, &wbPenOwned[i]);
+    if (STATE_IS(APP_RENDERER_BUILTIN))
+    {
+        ObtainAnsiPens(colours, AppScreenDepth(scr) <= 4 ? ANSI_PENS_PAPER : ANSI_PENS_ALL);
+        OpenCopperColours(colours);
+    }
+    else
+        ObtainAnsiPens(colours, ANSI_PENS_ALL);
     wbPensObtained = TRUE;
     ansiOwnPens = TRUE;
 }
 
 static void ReleaseWorkbenchPens(void)
 {
-    UWORD i;
-
+    if (vtCopper)
+    {
+        ca_close(vtCopper);     // the window and its screen are still open
+        vtCopper = NULL;
+        ScheduleCopperLook();
+    }
     if (!wbPensObtained)
         return;
-    for (i = 0; i < 16; i++)
-        if (wbPenOwned[i])
-            ReleasePen(scr->ViewPort.ColorMap, ansiColourPens[i]);
+    ReleaseAnsiPens();
     wbPensObtained = FALSE;
     ansiOwnPens = FALSE;
 }
@@ -5742,11 +5854,16 @@ static void RenewWorkbenchPens(void)
 {
     if (!wbPensObtained || (!isConDeviceOpened && STATE_IS_NOT(APP_RENDERER_BUILTIN)))
         return;
+    if (STATE_IS(APP_RENDERER_BUILTIN))
+        VtReleasePens();        // their stand-ins were chosen for the old copper pens
     ReleaseWorkbenchPens();
     ObtainWorkbenchPens();
     SendPenTable();
     if (STATE_IS(APP_RENDERER_BUILTIN))
-        term_set_pens(ansiOwnPens ? ansiColourPens : NULL);
+    {
+        VtSetPens(ansiOwnPens ? ansiColourPens : NULL);
+        VtRedraw();
+    }
 }
 
 /**

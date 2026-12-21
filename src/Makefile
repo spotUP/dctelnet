@@ -72,6 +72,7 @@ INCLUDES := \
 	-Ithird_party/retro32-term \
 	-Ithird_party/vtcon/engine \
 	-Ithird_party/vtcon/render \
+	-Ithird_party/vtcon/copper \
 	-Ithird_party/Xem/INCLUDE \
 	-Ithird_party/Xpr/include \
 	-Isshlib/include
@@ -172,8 +173,9 @@ TARGET     := DCTelnet
 SRCS       := DCTelnet.c connect.c guis.c Xfer.c Xem_wrapper.c requesters.c utils.c prefs.c prefs_file.c \
               petscii_screencode.c petscii_fallback.c petscii_keymap.c petscii_dispatch.c site_prefs.c palette.c petscii_font.c petscii_glyphs.c \
               screenfont.c progdir.c shipped.c listsel.c textedit.c dsr.c keys.c clip.c charset.c ansiscan.c ticks.c renderer.c waitfor.c rexxcmd.c rlogin.c ansimusic.c sound.c booklist.c sshconn.c knownhosts.c connectaddr.c vtpersonality.c vtpens.c vtinput.c glyphraster.c typed_send.c menu_checks.c iconpens.c nearest_pen.c vtdownload.c \
-              third_party/vtcon/engine/vtengine.c third_party/vtcon/render/glyphmap.c vtshadow.c
-DEPS       := vtbuiltin.c third_party/vtcon/engine/vtengine.h third_party/vtcon/engine/ansimusic.c third_party/vtcon/engine/kitty.c third_party/vtcon/engine/rip.h third_party/vtcon/engine/rip_parse.c third_party/vtcon/engine/rip_pal.c third_party/vtcon/engine/rip_mouse.c third_party/vtcon/engine/canvas.c third_party/vtcon/engine/rip_font.c third_party/vtcon/engine/rip_fontdata.inc third_party/vtcon/engine/rip_draw.c third_party/vtcon/engine/rip_vt.c third_party/vtcon/engine/font8x8.inc third_party/vtcon/engine/vtcaps.inc third_party/vtcon/engine/vtwidth.h third_party/vtcon/render/glyphmap.h third_party/vtcon/render/pen_rule.h abook.h connect.h DCTelnet.h DCTelnet-debug.h DCTelnet-protocol.h third_party/retro32-term/term-engine.c edit.h fkey.h guis.h Xfer.h Xem_wrapper.h requesters.h utils.h prefs.h prefs_file.h site_prefs.h palette.h screenfont.h progdir.h shipped.h listsel.h textedit.h dsr.h keys.h clip.h charset.h ansiscan.h ticks.h waitfor.h rexxcmd.h rlogin.h ansimusic.h sound.h booklist.h sshconn.h knownhosts.h sshlib/include/libraries/ssh.h connectaddr.h renderer.h vtpersonality.h vtpens.h vtinput.h glyphraster.h typed_send.h menu_checks.h iconpens.h nearest_pen.h petscii_font.h vtshadow.h recvgate.h vtdownload.h
+              third_party/vtcon/engine/vtengine.c third_party/vtcon/render/glyphmap.c vtshadow.c \
+              third_party/vtcon/render/pens_amiga.c third_party/vtcon/copper/ca.c third_party/vtcon/copper/ca_amiga.c third_party/vtcon/copper/piccopper.c
+DEPS       := vtbuiltin.c third_party/vtcon/engine/vtengine.h third_party/vtcon/engine/ansimusic.c third_party/vtcon/engine/kitty.c third_party/vtcon/engine/rip.h third_party/vtcon/engine/rip_parse.c third_party/vtcon/engine/rip_pal.c third_party/vtcon/engine/rip_mouse.c third_party/vtcon/engine/canvas.c third_party/vtcon/engine/rip_font.c third_party/vtcon/engine/rip_fontdata.inc third_party/vtcon/engine/rip_draw.c third_party/vtcon/engine/rip_vt.c third_party/vtcon/engine/font8x8.inc third_party/vtcon/engine/vtcaps.inc third_party/vtcon/engine/vtwidth.h third_party/vtcon/render/glyphmap.h third_party/vtcon/render/pen_rule.h third_party/vtcon/render/pens_amiga.h third_party/vtcon/copper/ca.h third_party/vtcon/copper/ca_amiga.h third_party/vtcon/copper/piccopper.h third_party/vtcon/copper/copgeo.h third_party/vtcon/copper/ovgeo.h abook.h connect.h DCTelnet.h DCTelnet-debug.h DCTelnet-protocol.h third_party/retro32-term/term-engine.c edit.h fkey.h guis.h Xfer.h Xem_wrapper.h requesters.h utils.h prefs.h prefs_file.h site_prefs.h palette.h screenfont.h progdir.h shipped.h listsel.h textedit.h dsr.h keys.h clip.h charset.h ansiscan.h ticks.h waitfor.h rexxcmd.h rlogin.h ansimusic.h sound.h booklist.h sshconn.h knownhosts.h sshlib/include/libraries/ssh.h connectaddr.h renderer.h vtpersonality.h vtpens.h vtinput.h glyphraster.h typed_send.h menu_checks.h iconpens.h nearest_pen.h petscii_font.h vtshadow.h recvgate.h vtdownload.h
 INSTALLDIR := ../build/installed/DCTelnet
 
 # OBJ subdir depends on TOOLCHAIN and DEBUG flag (use DEBUG=yes to enable)
@@ -316,7 +318,7 @@ $(OBJDIR):
 	$(MKDIR) $@
 
 # vtcon's engine (third_party/vtcon) builds into its source layout.
-$(OBJS): | $(OBJDIR)/third_party/vtcon/engine $(OBJDIR)/third_party/vtcon/render
+$(OBJS): | $(OBJDIR)/third_party/vtcon/engine $(OBJDIR)/third_party/vtcon/render $(OBJDIR)/third_party/vtcon/copper
 
 # DCTelnet.c embeds BUILD_HASH and AMIGADATE in its version strings. The stamp name carries
 # both, so a new commit or day makes a missing stamp and DCTelnet.o recompiles (tests: check-build-hash).
@@ -326,11 +328,13 @@ $(BUILDINFO_STAMP): | $(OBJDIR)
 	$(TOUCH) $@
 
 ifeq ($(TOOLCHAIN),vbcc)
-# vtcon's portable C lays structs out for readability (warning 306: padding).
-$(patsubst %.c,$(OBJDIR)/%.o,$(filter third_party/vtcon/%,$(SRCS))): CFLAGS += -dontwarn=306
+# vtcon's portable C lays structs out for readability (warning 306: padding)
+# and marks unused parameters with (void) (153: statement has no effect); piccopper.c
+# passes copper registers as numbers cast to pointers (81).
+$(patsubst %.c,$(OBJDIR)/%.o,$(filter third_party/vtcon/%,$(SRCS))): CFLAGS += -dontwarn=306,153,81
 endif
 
-$(OBJDIR)/third_party/vtcon/engine $(OBJDIR)/third_party/vtcon/render: | $(OBJDIR)
+$(OBJDIR)/third_party/vtcon/engine $(OBJDIR)/third_party/vtcon/render $(OBJDIR)/third_party/vtcon/copper: | $(OBJDIR)
 	$(MKDIR) $@
 
 $(INSTALLDIR):

@@ -54,8 +54,81 @@ static void test_24_bit_matches_the_same_256_colour(void)
     assert(Vt_PenFor(VT_RGB(0x00, 0xAA, 0x00), ansi) == 2);   /* exact pen 2 */
 }
 
+static void test_count_pens_for_the_copper(void)
+{
+    vt_callbacks cb;
+    vt_term *t;
+    UWORD cnt[16];
+    int n;
+    const vt_cell *c;
+    const char *s = "\033[31mab\033[42m \033[0;38;5;196mc\033[0;5;44m ";
+
+    memset(&cb, 0, sizeof cb);
+    t = vt_new(8, 2, 0, &cb, NULL);
+    vt_write(t, (const vt_u8 *)s, (long)strlen(s));
+    c = vt_row(t, 0, &n);
+    Vt_CountPens(t, c, n, TRUE, FALSE, ansi, cnt);
+    assert(cnt[1] == 3);        /* a, b and the nearest pen of colour 196 */
+    assert(cnt[2] == 2);        /* a blank: its background only */
+    assert(cnt[4] == 2 && cnt[12] == 0);        /* steady blink: no bright background */
+    assert(cnt[7] == 0 && cnt[0] == 2 * 6);     /* blank cells draw no text */
+    Vt_CountPens(t, c, n, TRUE, TRUE, ansi, cnt);
+    assert(cnt[1] == 2);        /* colour 196 has its own pen */
+    vt_free(t);
+}
+
+/* DCTelnet's own 4 colour screen: pen 0 is black, pens 1-3 are the copper's. */
+static void test_a_row_of_256_colours_on_4_pens(void)
+{
+    static const UWORD ansi12[16] = {
+        0x000, 0xA00, 0x0A0, 0xA50, 0x00A, 0xA0A, 0x0AA, 0xAAA,
+        0x555, 0xF55, 0x5F5, 0xFF5, 0x55F, 0xF5F, 0x5FF, 0xFFF
+    };
+    const char *s = "\033[38;5;196mabcd\033[48;5;21m   \033[0;38;2;0;255;0mef\033[0;32mg\033[0m";
+    vt_callbacks cb;
+    vt_term *t;
+    UWORD rgb12[256], shown[4] = { 0, 0, 0, 0 };
+    UBYTE canon[256], exact[256] = { 1 }, cache[256], f, b;
+    struct CaRow row;
+    const vt_cell *c;
+    int i, n;
+
+    Vt_CopperPalette(ansi12, rgb12, canon);
+    assert(rgb12[4] == 0x00A && rgb12[196] == 0xF00 && rgb12[21] == 0x00F);
+    assert(canon[196] == 196);
+    assert(canon[16] == 0 && canon[231] == 15);     /* the same black and white */
+    assert(Vt_ColourIndex(VT_COLOR_DEFAULT) == 7 && Vt_ColourIndex(VT_COLOR_DEFAULT_BG) == 0);
+    assert(Vt_ColourIndex(VT_RGB(0, 255, 0)) == 46);
+
+    memset(&cb, 0, sizeof cb);
+    t = vt_new(12, 1, 0, &cb, NULL);
+    vt_write(t, (const vt_u8 *)s, (long)strlen(s));
+    c = vt_row(t, 0, &n);
+    for (i = 0; i < 2; i++) {       /* twice: nothing is left from the row before */
+        Vt_RowColours(t, c, n, TRUE, canon, exact, 3, &row);
+        assert(row.n == 3);
+        assert(row.col[0] == 21 && row.col[1] == 196 && row.col[2] == 46);  /* 6, 4 and 2; dark green 1 */
+    }
+    vt_free(t);
+
+    for (i = 0; i < 3; i++)
+        shown[1 + i] = rgb12[row.col[i]];
+    memset(cache, 0xFF, sizeof cache);
+    Vt_RowPens(shown, 4, rgb12, cache, 196, 21, &f, &b);
+    assert(f == 2 && b == 1);
+    Vt_RowPens(shown, 4, rgb12, cache, 2, 0, &f, &b);
+    assert(f == 3 && b == 0);       /* dark green: the row's nearest is bright green */
+    Vt_RowPens(shown, 4, rgb12, cache, 6, 21, &f, &b);
+    assert(b == 1 && f == 3);       /* cyan is as near to the blue it stands on: green, to be readable */
+    Vt_RowPens(shown, 4, rgb12, cache, 21, 21, &f, &b);
+    assert(f == 1 && b == 1);       /* hidden text stays hidden */
+    assert(Vt_NearestPen(shown, 4, 0xF00, 2) != 2);
+}
+
 int main(void)
 {
+    test_a_row_of_256_colours_on_4_pens();
+    test_count_pens_for_the_copper();
     test_xterm_table_matches_the_engine();
     test_defaults_and_low_colours();
     test_256_colours_take_the_nearest_pen();

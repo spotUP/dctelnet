@@ -7,12 +7,45 @@
 
 #include <exec/types.h>
 #include "vtengine.h"
+#include "ca.h"
 
 /* The pen: VT_COLOR_DEFAULT is 7, VT_COLOR_DEFAULT_BG 0, 0-15 themselves,
  * 16-255 the xterm 256-colour table's RGB and a direct colour its own RGB,
  * then the nearest of the 16 pens by squared RGB distance (the lowest pen
  * wins a tie). ansi: the 16 pens as RGB4, pen n holds ANSI colour n. */
 UBYTE Vt_PenFor(vt_color c, const UWORD ansi[16]);
+
+/* Copper colours: the weight of each of the 16 pens in a row of n cells,
+ * drawn as VtDraw() does (steady: the blink flag is dropped, not turned into
+ * a bright background): 1 for a cell's text, 2 for its background. exact256:
+ * colours over 15 have pens of their own (Vt_ObtainsPens()), not counted. */
+void Vt_CountPens(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
+                  BOOL exact256, const UWORD ansi[16], UWORD cnt[16]);
+
+/* Colours by palette index, for the copper on a screen of 16 colours or
+ * fewer: 0-255, the defaults 7 and 0, a direct colour the nearest of 16-255. */
+UBYTE Vt_ColourIndex(vt_color c);
+
+/* The 12-bit colours of the 256 indices: 0-15 from ansi, the rest xterm's.
+ * canon: the lowest index with the same 12 bits, which stands for it. */
+void Vt_CopperPalette(const UWORD ansi[16], UWORD rgb12[256], UBYTE canon[256]);
+
+/* The copper colours of a row of n cells: the k heaviest canonical indices
+ * without a stock pen (exact), weighed as Vt_CountPens() does. */
+void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
+                   const UBYTE canon[256], const UBYTE exact[256], WORD k,
+                   struct CaRow *row);
+
+/* The pen of 0..n-1 whose colour (shown, 12 bits) is nearest to rgb12, the
+ * lowest on a tie. not: a pen to leave out, or -1. */
+UBYTE Vt_NearestPen(const UWORD *shown, WORD n, UWORD rgb12, WORD not);
+
+/* The pens for text (f) on a background (b), both canonical indices, on a row
+ * whose pens show the colours shown. Colours that look different never share
+ * a pen: the text then takes the nearest of the others. cache: the row's pen
+ * per index, 0xFF where not known yet. */
+void Vt_RowPens(const UWORD *shown, WORD n, const UWORD rgb12[256], UBYTE cache[256],
+                UBYTE f, UBYTE b, UBYTE *fgPen, UBYTE *bgPen);
 
 /* Does a screen get obtained pens for the 256 colours and direct colours?
  * Yes when its palette is larger than the 16 ANSI pens: more than 4 planes
