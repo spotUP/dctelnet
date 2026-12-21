@@ -428,17 +428,39 @@ static void VtRipRestoreColours(void)
 }
 /* The copper's Amiga side (vtcon's ca_amiga.c), never open here: the nearest pens stay. */
 #include "ca_amiga.h"
-ca_win *ca_open(struct Window *w, WORD k, ULONG own, WORD *why) { (void)w; (void)k; (void)own; *why = CA_NOPENS; return NULL; }
+/* Tests that open it get a screen of 4 colours whose pens 1-3 are the copper's. */
+struct ca_win { struct CaRow row[64]; UWORD stock[4], rgb[256]; };
+static ca_win fakeCopper;
+static const UBYTE fakeCopperPens[3] = { 1, 2, 3 };
 void ca_geometry(ca_win *c, WORD ox, WORD oy, WORD cw, WORD ch, WORD cols, WORD rows) { (void)c; (void)ox; (void)oy; (void)cw; (void)ch; (void)cols; (void)rows; }
-const UBYTE *ca_pens(const ca_win *c) { (void)c; return NULL; }
-WORD ca_k(const ca_win *c) { (void)c; return 0; }
+const UBYTE *ca_pens(const ca_win *c) { (void)c; return fakeCopperPens; }
+WORD ca_k(const ca_win *c) { (void)c; return 3; }
 WORD ca_spare(const ca_win *c, WORD pen) { (void)c; return pen; }
-WORD ca_shows(const ca_win *c, WORD pen, UWORD rgb12) { (void)c; (void)pen; (void)rgb12; return 0; }
-WORD ca_row(ca_win *c, WORD y, const struct CaRow *a, const UWORD *rgb12) { (void)c; (void)y; (void)a; (void)rgb12; return 0; }
+WORD ca_shows(const ca_win *c, WORD pen, UWORD rgb12) { return ca_exact(c->stock, 4, fakeCopperPens, 3, pen, rgb12); }
+WORD ca_row(ca_win *c, WORD y, const struct CaRow *a, const UWORD *rgb12)
+{
+    WORD i, same = c->row[y].n == a->n;
+
+    for (i = 0; same && i < a->n; i++)
+        same = c->row[y].col[i] == a->col[i];
+    c->row[y] = *a;
+    memcpy(c->rgb, rgb12, sizeof c->rgb);
+    return !same;
+}
 WORD ca_pen(const ca_win *c, WORD y, WORD col) { (void)c; (void)y; (void)col; return -1; }
-void ca_scroll(ca_win *c, WORD top, WORD bottom, WORD n) { (void)c; (void)top; (void)bottom; (void)n; }
-WORD ca_active(const ca_win *c) { (void)c; return 0; }
-WORD ca_lit(const ca_win *c, WORD y) { (void)c; (void)y; return 0; }
+WORD ca_shown(const ca_win *c, WORD y, UWORD *rgb12)
+{
+    WORD i;
+
+    memcpy(rgb12, c->stock, sizeof c->stock);
+    for (i = 0; y >= 0 && i < c->row[y].n; i++)
+        rgb12[fakeCopperPens[i]] = c->rgb[c->row[y].col[i]];
+    return 4;
+}
+WORD ca_recolour(ca_win *c) { (void)c; return 0; }
+void ca_scroll(ca_win *c, WORD top, WORD bottom, WORD n) { ca_shift(c->row + top, (WORD)(bottom - top), n); }
+WORD ca_active(const ca_win *c) { (void)c; return 1; }
+WORD ca_lit(const ca_win *c, WORD y) { return c->row[y].n != 0; }
 WORD ca_flipped(ca_win *c) { (void)c; return 0; }
 void ca_close(ca_win *c) { (void)c; }
 
@@ -1381,6 +1403,54 @@ static void test_ma2_8_256_colour_and_24_bit_give_the_same_pen(void)
     probes = 0;
     vt_put("\x1b[0mA");                          /* the defaults: pens 7 and 0 */
     assert(probes == 1 && probe[0].fg == 7 && probe[0].bg == 0);
+    VtClose();
+}
+
+/* The colour a glyph writer slot shows on row 0 of the 4 colour screen. */
+static UWORD copper_colour(UBYTE slot)
+{
+    UWORD shown[4];
+
+    assert(slot >= VT_PEN_SLOT && slot < VT_PEN_SLOT + 4);
+    ca_shown(&fakeCopper, 0, shown);
+    return shown[slot - VT_PEN_SLOT];
+}
+
+static void test_a_4_colour_screen_shows_256_colours_through_the_copper(void)
+{
+    static const UWORD ansi[16] = {
+        0x000, 0xA00, 0x0A0, 0xA50, 0x00A, 0xA0A, 0x0AA, 0xAAA,
+        0x555, 0xF55, 0x5F5, 0xFF5, 0x55F, 0xF5F, 0x5FF, 0xFFF
+    };
+    int i;
+
+    xterm_begin();
+    memset(&fakeCopper, 0, sizeof(fakeCopper));
+    fakeCopper.stock[1] = 0xA00;                /* a stock colour the copper replaces is not exact */
+    vtCopper = &fakeCopper;
+    VtCopperPalette(ansi);
+    VtSetPens(NULL);
+    assert(vtRowN == 4 && vtExact[0] && !vtExact[1]);
+    vt_put("\x1b[38;5;208mA\x1b[31mB\x1b[38;2;0;0;255mC");
+    probes = 0;
+    VtDraw(NULL, 0, 0, 3, 1);
+    assert(probes == 3);
+    assert(copper_colour(probe[0].fg) == 0xF80);
+    assert(copper_colour(probe[1].fg) == 0xA00);
+    assert(copper_colour(probe[2].fg) == 0x00F);
+    for (i = 0; i < 3; i++)
+        assert(probe[i].bg == VT_PEN_SLOT);
+    /* a new colour that takes a pen draws the whole row again */
+    probes = 0;
+    vt_put("\x1b[48;5;46m  ");
+    assert(probes >= 5);
+    probes = 0;
+    VtDraw(NULL, 0, 0, 5, 1);
+    assert(copper_colour(probe[4].bg) == 0x0F0);
+    for (i = 0; i < 3; i++)
+        assert(probe[i].fg != probe[i].bg);     /* three pens for four colours: none disappears */
+    vtCopper = NULL;
+    vtRowN = 0;
     VtClose();
 }
 
@@ -3874,6 +3944,7 @@ int main(void)
     test_a_session_end_in_the_same_personality_keeps_the_text();
     test_ma2_6_glyph_map_and_fallback();
     test_ma2_8_256_colour_and_24_bit_give_the_same_pen();
+    test_a_4_colour_screen_shows_256_colours_through_the_copper();
     test_ma2_9_rtg_rgb_gets_an_obtained_pen_once_and_releases_it();
     test_ma2_9_planar_4_bit_never_asks_for_a_pen();
     test_ma2_9_a_colour_past_the_cache_falls_back_to_the_16_pen_answer();

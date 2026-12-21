@@ -1,4 +1,5 @@
 /* src/vtpens.c -- see vtpens.h. */
+#include <stddef.h>
 #include "vtpens.h"
 
 ULONG Vt_Xterm256Rgb(int index)
@@ -51,6 +52,15 @@ static void CountPen(vt_color c, BOOL exact256, const UWORD ansi[16], UWORD cnt[
     cnt[Vt_PenFor(c, ansi)] += weight;
 }
 
+/* The colours a cell is drawn with; TRUE when its text colour shows. */
+static BOOL CellColours(const vt_term *t, vt_cell cell, BOOL steady, vt_color *fg, vt_color *bg)
+{
+    if (steady)
+        cell.attr &= (vt_attr)~VT_ATTR_BLINK;
+    vt_resolve_colors(t, &cell, fg, bg);
+    return cell.ch != ' ' || (cell.attr & VT_ATTR_UNDERLINE) != 0;
+}
+
 void Vt_CountPens(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
                   BOOL exact256, const UWORD ansi[16], UWORD cnt[16])
 {
@@ -60,16 +70,118 @@ void Vt_CountPens(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
         cnt[i] = 0;
     for (i = 0; i < n; i++)
     {
-        vt_cell cell = cells[i];
         vt_color fg, bg;
 
-        if (steady)
-            cell.attr &= (vt_attr)~VT_ATTR_BLINK;
-        vt_resolve_colors(t, &cell, &fg, &bg);
-        if (cell.ch != ' ' || (cell.attr & VT_ATTR_UNDERLINE))
+        if (CellColours(t, cells[i], steady, &fg, &bg))
             CountPen(fg, exact256, ansi, cnt, 1);
         CountPen(bg, exact256, ansi, cnt, 2);
     }
+}
+
+UBYTE Vt_ColourIndex(vt_color c)
+{
+    if (c == VT_COLOR_DEFAULT)    return 7;
+    if (c == VT_COLOR_DEFAULT_BG) return 0;
+    return (UBYTE)(c < 256 ? c : vt_rgb_to_256(VT_RGB_OF(c)));
+}
+
+void Vt_CopperPalette(const UWORD ansi[16], UWORD rgb12[256], UBYTE canon[256])
+{
+    int i, j;
+
+    for (i = 0; i < 256; i++)
+    {
+        /* the 6x6x6 cube (16-231) has no equal colours of its own */
+        int end = i > 15 && i < 232 ? 16 : i;
+
+        if (i < 16)
+            rgb12[i] = ansi[i] & 0xFFF;
+        else
+        {
+            ULONG rgb = Vt_Xterm256Rgb(i);
+            rgb12[i] = (UWORD)((rgb >> 12 & 0xF00) | (rgb >> 8 & 0xF0) | (rgb >> 4 & 0xF));
+        }
+        for (j = 0; j < end && rgb12[j] != rgb12[i]; j++)
+            ;
+        canon[i] = (UBYTE)(j < end ? j : i);
+    }
+}
+
+void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
+                   const UBYTE canon[256], const UBYTE exact[256], WORD k,
+                   struct CaRow *row)
+{
+    static UWORD weight[256];           /* all 0 between calls */
+    UBYTE used[256];
+    UWORD cnt[256];
+    WORD i, nUsed = 0;
+
+    for (i = 0; i < n; i++)
+    {
+        vt_color c[2];
+        WORD part = CellColours(t, cells[i], steady, &c[0], &c[1]) ? 0 : 1;
+
+        for (; part < 2; part++)
+        {
+            UBYTE col = canon[Vt_ColourIndex(c[part])];
+
+            if (exact[col])
+                continue;
+            if (!weight[col])
+                used[nUsed++] = col;
+            weight[col] += (UWORD)(1 + part);
+        }
+    }
+    for (i = 0; i < nUsed; i++)
+    {
+        cnt[i] = weight[used[i]];
+        weight[used[i]] = 0;
+    }
+    ca_assign(cnt, NULL, nUsed, k, row);
+    for (i = 0; i < row->n; i++)
+        row->col[i] = used[row->col[i]];
+}
+
+static WORD Distance12(UWORD a, UWORD b)
+{
+    WORD dr = (WORD)((a >> 8 & 15) - (b >> 8 & 15));
+    WORD dg = (WORD)((a >> 4 & 15) - (b >> 4 & 15));
+    WORD db = (WORD)((a & 15) - (b & 15));
+
+    return (WORD)(dr * dr + dg * dg + db * db);
+}
+
+UBYTE Vt_NearestPen(const UWORD *shown, WORD n, UWORD rgb12, WORD not)
+{
+    WORD pen, best = 0x7FFF;
+    UBYTE bestPen = 0;
+
+    for (pen = 0; pen < n; pen++)
+    {
+        WORD d = Distance12(shown[pen], rgb12);
+
+        if (pen != not && d < best)
+        {
+            best = d;
+            bestPen = (UBYTE)pen;
+        }
+    }
+    return bestPen;
+}
+
+#define VT_LOOKS_DIFFERENT 48           /* 4 of 15 steps on every gun */
+
+void Vt_RowPens(const UWORD *shown, WORD n, const UWORD rgb12[256], UBYTE cache[256],
+                UBYTE f, UBYTE b, UBYTE *fgPen, UBYTE *bgPen)
+{
+    if (cache[b] == 0xFF)
+        cache[b] = Vt_NearestPen(shown, n, rgb12[b], -1);
+    if (cache[f] == 0xFF)
+        cache[f] = Vt_NearestPen(shown, n, rgb12[f], -1);
+    *bgPen = cache[b];
+    *fgPen = cache[f];
+    if (*fgPen == *bgPen && Distance12(rgb12[f], rgb12[b]) >= VT_LOOKS_DIFFERENT)
+        *fgPen = Vt_NearestPen(shown, n, rgb12[f], *bgPen);
 }
 
 #ifndef HAM_KEY
