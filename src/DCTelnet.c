@@ -441,6 +441,7 @@ static BOOL VtReopenPending(void);         // below RequestDisplayReopen
 
 static void ObtainWorkbenchPens(void);
 static void OpenOwnCopper(void);
+static void ReleaseWorkbenchPens(void);
 
 /**
  * @brief The built-in renderer's terminal: the text area of the terminal window.
@@ -464,6 +465,8 @@ static int BuiltinInit(void)
     VtSetPens(ansiOwnPens ? ansiColourPens : NULL);
     if (res == 0)
         res = VtOpen();
+    if (res != 0)
+        ReleaseWorkbenchPens();     // console.device takes over: no copper left open
     return res;
 }
 
