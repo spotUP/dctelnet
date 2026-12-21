@@ -82,7 +82,7 @@ UBYTE Vt_ColourIndex(vt_color c)
 {
     if (c == VT_COLOR_DEFAULT)    return 7;
     if (c == VT_COLOR_DEFAULT_BG) return 0;
-    return (UBYTE)(c < 256 ? c : vt_rgb_to_256(VT_RGB_OF(c)));
+    return c < 256 ? (UBYTE)c : (UBYTE)vt_rgb_to_256(VT_RGB_OF(c));
 }
 
 void Vt_CopperPalette(const UWORD ansi[16], UWORD rgb12[256], UBYTE canon[256])
