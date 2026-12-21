@@ -438,6 +438,7 @@ static void VtRipColoursLost(void);
 static BOOL TerminalIsTrueColour(void);
 static BOOL VtReopenPending(void);         // below RequestDisplayReopen
 #include "vtbuiltin.c"
+#include "ibmcopper.c"
 
 static void ObtainWorkbenchPens(void);
 static void OpenOwnCopper(void);
@@ -525,6 +526,7 @@ static void ConWrite(char *data, long len)
             writeConsoleReq->io_Length = len;
             writeConsoleReq->io_Command = CMD_WRITE;
             DoIO((struct IORequest *)writeConsoleReq); // DoIO() is a synchronous function
+            IbmconCopperUpdate();
             return;
         }
         else // APP_RENDERER_XEM_LIB:
@@ -620,8 +622,6 @@ long TCPSend(const UBYTE *buf, long len)
     return len;
 }
 
-#define IBMCMD_GETCURSOR 0x7FE1         // ibmcon.device 1.9: io_Actual = row<<16 | column
-
 // Answer a BBS's Device Status Report request (upstream #11: Absinthe and
 // 20 For Beers stalled waiting for it). CSI 5 n: "OK". CSI 6 n: where the
 // cursor is, asked from ibmcon 1.9; an older ibmcon and console.device
@@ -653,10 +653,6 @@ static void AnswerDsr(int kind)
     if (n)
         TCPSend(answer, (long)n);
 }
-
-#define IBMCMD_GETMODES 0x7FE2          // ibmcon.device 1.10: io_Actual = mode word
-#define IBMCMD_READTEXT 0x7FE3          // ibmcon.device 1.11: row io_Offset, 4 bytes a cell
-#define IBMCON_MODE_CURSOR_KEYS 0x08    //   bit 3: cursor key mode (CSI ?1h, DECCKM)
 
 // TRUE when the host asked for cursor key mode (CSI ?1h): the cursor keys
 // then send ESC O A-D. Asked from ibmcon 1.10; any other renderer (the
@@ -1533,7 +1529,10 @@ static void TimerTick(void)
     }
     if (due & TICK_COPPER)
     {
-        VtCopperTick();
+        if (STATE_IS(APP_RENDERER_BUILTIN))
+            VtCopperTick();
+        else
+            IbmconCopperTick();
         ScheduleCopperLook();
     }
     if ((due & TICK_NOP) && isConnected)
@@ -1947,13 +1946,14 @@ static void LoadAnsiPalette(struct PrefsStruct *target)
         ShowAnsiColours(scr, target);
     else
         LoadRGB4(&scr->ViewPort, Prefs_Palette(target), 16);
-    if (vtCopper)               // the copper shows the ANSI colours: new ones, drawn by VtCopperTick
+    if (vtCopper)               // the copper shows the ANSI colours: new ones, drawn by the next TICK_COPPER
     {
         UWORD colours[16];
 
         Palette_Get(target, colours);
         VtCopperPalette(colours);
-        VtSetPens(NULL);
+        if (STATE_IS(APP_RENDERER_BUILTIN))
+            VtSetPens(NULL);
     }
     VtRipColoursLost();         // the RIP colours on these pens are gone
 }
@@ -5743,8 +5743,8 @@ static void ReleaseAnsiPens(void)
             ReleasePen(scr->ViewPort.ColorMap, ansiColourPens[i]);
 }
 
-// The built-in renderer on a Workbench without a pen for every colour: the
-// copper shows the others, row by row. Its pens are taken before the ANSI
+// The built-in renderer, or ibmcon 1.13, on a Workbench without a pen for every
+// colour: the copper shows the others, row by row. Its pens are taken before the ANSI
 // colours', which may not leave a free one. On 16 colours or fewer only the
 // paper and the default text take a shared pen (ObtainWorkbenchPens did), so
 // the Workbench keeps the others; the rest uses the pens there are. Refused
@@ -5781,7 +5781,13 @@ static void OpenCopperColours(const UWORD colours[16])
     TimerArm();
 }
 
-// The built-in renderer on DCTelnet's own screen of 2, 4 or 8 colours: every
+// Can the renderer show the copper's colours? ibmcon from 1.13 (ibmcopper.c).
+static BOOL RendererHasCopper(void)
+{
+    return STATE_IS(APP_RENDERER_BUILTIN) || (STATE_IS(APP_RENDERER_IBMCON_DEVICE) && ibmconDamage);
+}
+
+// Such a renderer on DCTelnet's own screen of 2, 4 or 8 colours: every
 // pen but the paper (and on 8 colours the default text and two more) is the
 // copper's. Nothing but the text is drawn on the text's lines there.
 static void OpenOwnCopper(void)
@@ -5789,7 +5795,7 @@ static void OpenOwnCopper(void)
     UWORD colours[16];
     WORD why, depth = (WORD)AppScreenDepth(scr);
 
-    if (!STATE_IS(APP_RENDERER_BUILTIN) || !STATE_IS(APP_FULLSCREEN) || depth > 3
+    if (!RendererHasCopper() || !STATE_IS(APP_FULLSCREEN) || depth > 3
         || GfxBase->LibNode.lib_Version < 39 || vtCopper)
         return;
     vtCopper = ca_open_own(win, depth < 3 ? 3 : VT_COPPER_PENS, depth < 3 ? 0 : 1UL << 7, &why);
@@ -5809,7 +5815,7 @@ static void ObtainWorkbenchPens(void)
         || GfxBase->LibNode.lib_Version < 39 || wbPensObtained)
         return;
     Palette_Get(&prefs, colours);
-    if (STATE_IS(APP_RENDERER_BUILTIN))
+    if (RendererHasCopper())
     {
         ObtainAnsiPens(colours, AppScreenDepth(scr) <= 4 ? ANSI_PENS_PAPER : ANSI_PENS_ALL);
         OpenCopperColours(colours);
@@ -5839,11 +5845,16 @@ static void ReleaseWorkbenchPens(void)
 // IOERR_NOCMD and keeps pens 0-15. Also sent to an open console.
 static void SendPenTable(void)
 {
-    if (!ansiOwnPens || !STATE_IS(APP_RENDERER_IBMCON_DEVICE))
+    if ((!ansiOwnPens && !vtCopper) || !STATE_IS(APP_RENDERER_IBMCON_DEVICE))
         return;
+    if (vtCopper)               // the pens the copper reloads get stand-ins
+        VtStockPens(ansiOwnPens ? ansiColourPens : NULL, ibmconPens);
+    else
+        memcpy(ibmconPens, ansiColourPens, sizeof(ibmconPens));
+    ibmconSkipY = -1;           // the console is cleared
     writeConsoleReq->io_Command = IBMCMD_SETPENS;
-    writeConsoleReq->io_Data    = ansiColourPens;
-    writeConsoleReq->io_Length  = sizeof(ansiColourPens);
+    writeConsoleReq->io_Data    = ibmconPens;
+    writeConsoleReq->io_Length  = sizeof(ibmconPens);
     DoIO((struct IORequest *)writeConsoleReq);
     penTableError = writeConsoleReq->io_Error;
 }
@@ -5912,9 +5923,6 @@ static BOOL OpenConsoleDevice(void)
             unitNumber = CONU_CHARMAP;
     }
 
-    // ibmcon on the Workbench: the ANSI colours take 16 shared pens of exactly
-    // their colours from its palette (V39); they go back in CloseConsoleDevice().
-    ObtainWorkbenchPens();
     memset(&consoleSwap, 0, sizeof(consoleSwap));   // a fresh console: no sequence half-read
 
     //the window that is used by the console device for output:
@@ -5943,6 +5951,12 @@ static BOOL OpenConsoleDevice(void)
     if(b == RETURN_OK)
     {
         isConDeviceOpened = TRUE;
+        ibmconDamage = STATE_IS(APP_RENDERER_IBMCON_DEVICE) && IbmconDamage();
+
+        // ibmcon on the Workbench: the ANSI colours take 16 shared pens of exactly
+        // their colours from its palette (V39); they go back in CloseConsoleDevice().
+        ObtainWorkbenchPens();
+        OpenOwnCopper();
         LimitTerminalWidth();       // the font is final now
 
         SendPenTable();
@@ -5970,6 +5984,7 @@ static BOOL OpenConsoleDevice(void)
 static void CloseConsoleDevice(void)
 {
     ReleaseWorkbenchPens();
+    ibmconDamage = FALSE;
     // The built-in terminal's engine stays: a display reopen draws its cells
     // again (VtOpen); only the pens go with the screen.
     VtReleasePens();
