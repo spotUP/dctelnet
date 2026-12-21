@@ -328,8 +328,10 @@ $(BUILDINFO_STAMP): | $(OBJDIR)
 	$(TOUCH) $@
 
 ifeq ($(TOOLCHAIN),vbcc)
-# vtcon's portable C lays structs out for readability (warning 306: padding).
-$(patsubst %.c,$(OBJDIR)/%.o,$(filter third_party/vtcon/%,$(SRCS))): CFLAGS += -dontwarn=306
+# vtcon's portable C lays structs out for readability (warning 306: padding)
+# and marks unused parameters with (void) (153: statement has no effect); piccopper.c
+# passes copper registers as numbers cast to pointers (81).
+$(patsubst %.c,$(OBJDIR)/%.o,$(filter third_party/vtcon/%,$(SRCS))): CFLAGS += -dontwarn=306,153,81
 endif
 
 $(OBJDIR)/third_party/vtcon/engine $(OBJDIR)/third_party/vtcon/render $(OBJDIR)/third_party/vtcon/copper: | $(OBJDIR)
