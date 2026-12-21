@@ -90,6 +90,9 @@ endif
 ifeq (,$(wildcard third_party/retro32-term/term-engine.c))
   $(error third_party/retro32-term/term-engine.c is missing. Run 'git submodule update --init --recursive')
 endif
+ifeq (,$(wildcard ../ibmcon/Makefile))
+  $(error ../ibmcon/Makefile is missing. Run 'git submodule update --init --recursive')
+endif
 
 ifeq ($(OS),Windows_NT)
 #    Windows-specific: PowerShell accepts '/' as path separator which eases cross-platform Makefile,
