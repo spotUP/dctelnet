@@ -240,7 +240,7 @@ The required third-party source code dependencies are also included:
   - the ARexx port
   - RTG and 256-colour support, the palette editor, Modern Icons and the
     own-screen interface
-  - ibmcon.device 1.5-1.11
+  - ibmcon.device 1.5-1.12
 - The PETSCII key and fallback tables are from SyncTERM by Rob Swindell (LGPL).
 - VBCC Docker builder image by [**George Sokianos**](https://github.com/walkero-gr)
 - ReqTools is Copyright © Nico François and Magnus Holmgren
