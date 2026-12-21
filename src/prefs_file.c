@@ -213,7 +213,7 @@ BOOL Prefs_ScreenFits(const struct PrefsStruct *p)
     if (p->State & APP_RENDERER_BUILTIN)
         return p->DisplayWidth >= 640 && p->DisplayWidth <= DISP_MAX_WIDTH
             && p->DisplayHeight >= 200 && p->DisplayHeight <= DISP_MAX_HEIGHT
-            && p->DisplayDepth >= 4 && p->DisplayDepth <= 32;
+            && p->DisplayDepth >= 2 && p->DisplayDepth <= 32;     // 4 and 8 colours: the copper adds pens
     if (p->State & APP_RENDERER_IBMCON_DEVICE)             // ibmcon.device crashes at 1920x1200
         return p->DisplayWidth >= WIN_MIN_WIDTH && p->DisplayWidth <= 1920
             && p->DisplayHeight >= WIN_MIN_HEIGHT && p->DisplayHeight <= 1080
