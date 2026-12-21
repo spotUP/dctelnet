@@ -426,6 +426,22 @@ static void VtRipRestoreColours(void)
 {
     ripRestoreCalls++;
 }
+/* The copper's Amiga side (vtcon's ca_amiga.c), never open here: the nearest pens stay. */
+#include "ca_amiga.h"
+ca_win *ca_open(struct Window *w, WORD k, ULONG own, WORD *why) { (void)w; (void)k; (void)own; *why = CA_NOPENS; return NULL; }
+void ca_geometry(ca_win *c, WORD ox, WORD oy, WORD cw, WORD ch, WORD cols, WORD rows) { (void)c; (void)ox; (void)oy; (void)cw; (void)ch; (void)cols; (void)rows; }
+const UBYTE *ca_pens(const ca_win *c) { (void)c; return NULL; }
+WORD ca_k(const ca_win *c) { (void)c; return 0; }
+WORD ca_spare(const ca_win *c, WORD pen) { (void)c; return pen; }
+WORD ca_shows(const ca_win *c, WORD pen, UWORD rgb12) { (void)c; (void)pen; (void)rgb12; return 0; }
+WORD ca_row(ca_win *c, WORD y, const struct CaRow *a, const UWORD *rgb12) { (void)c; (void)y; (void)a; (void)rgb12; return 0; }
+WORD ca_pen(const ca_win *c, WORD y, WORD col) { (void)c; (void)y; (void)col; return -1; }
+void ca_scroll(ca_win *c, WORD top, WORD bottom, WORD n) { (void)c; (void)top; (void)bottom; (void)n; }
+WORD ca_active(const ca_win *c) { (void)c; return 0; }
+WORD ca_lit(const ca_win *c, WORD y) { (void)c; (void)y; return 0; }
+WORD ca_flipped(ca_win *c) { (void)c; return 0; }
+void ca_close(ca_win *c) { (void)c; }
+
 #include "../src/vtbuiltin.c"
 #undef vt_write
 #undef vt_flush
@@ -1411,24 +1427,24 @@ static void test_ma2_9_planar_4_bit_never_asks_for_a_pen(void)
     tc_end();
 }
 
-static void test_ma2_9_the_241st_colour_falls_back_to_the_16_pen_answer(void)
+static void test_ma2_9_a_colour_past_the_cache_falls_back_to_the_16_pen_answer(void)
 {
     char seq[40];
     int i;
 
     xterm_begin_on(24, 0);
-    for (i = 0; i < 240; i++) {
+    for (i = 0; i < VT_TC_MAX; i++) {
         snprintf(seq, sizeof(seq), "\x1b[38;2;%d;%d;1mX", i, i / 2);
         vt_put(seq);
         calls[0] = 0;                                   /* the log is a fixed buffer */
     }
-    assert(obtainCalls == 240);
+    assert(obtainCalls == VT_TC_MAX);
     probes = 0;
     vt_put("\x1b[38;2;255;0;0mX");
-    assert(obtainCalls == 240);                         /* the cache is full: no 241st pen */
+    assert(obtainCalls == VT_TC_MAX);                         /* the cache is full: no pen past it */
     assert(probes == 1 && probe[0].fg == Vt_PenFor(VT_COLOR_RGB | 0xFF0000UL, prefs.AnsiColors));
     tc_end();
-    assert(releaseCalls == 240);
+    assert(releaseCalls == VT_TC_MAX);
 }
 
 static void test_ma2_9_a_failed_obtain_falls_back_to_the_16_pen_answer(void)
@@ -3860,7 +3876,7 @@ int main(void)
     test_ma2_8_256_colour_and_24_bit_give_the_same_pen();
     test_ma2_9_rtg_rgb_gets_an_obtained_pen_once_and_releases_it();
     test_ma2_9_planar_4_bit_never_asks_for_a_pen();
-    test_ma2_9_the_241st_colour_falls_back_to_the_16_pen_answer();
+    test_ma2_9_a_colour_past_the_cache_falls_back_to_the_16_pen_answer();
     test_ma2_9_a_failed_obtain_falls_back_to_the_16_pen_answer();
     test_ma3_1_2_osc_title_reaches_the_window_as_latin1();
     test_ma3_3_title_is_restored_on_reset_and_session_end();

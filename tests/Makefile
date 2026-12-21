@@ -315,9 +315,9 @@ test_vtdownload: test_vtdownload.c fake_dos.c ../src/vtdownload.c ../src/vtdownl
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -Ishim -o $@ test_vtdownload.c fake_dos.c ../src/vtdownload.c
 
 test_term_engine: test_term_engine.c fixtures/rip-icon.rip ../src/third_party/retro32-term/term-engine.c ../src/vtbuiltin.c ../src/vtpersonality.c ../src/glyphraster.c ../src/glyphraster.h ../src/screenfont.c ../src/vtpens.c ../src/vtinput.c ../src/vtinput.h ../src/vtdownload.c fake_dos.c ../src/site_prefs.c ../src/prefs_file.c ../src/palette.c \
-                  $(VTCON)/engine/vtengine.c $(VTCON)/render/glyphmap.c
-	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-parameter -D_DEFAULT_SOURCE -Ishim -I$(VTCON)/engine -I$(VTCON)/render \
-	      -o $@ test_term_engine.c ../src/glyphraster.c ../src/screenfont.c ../src/vtpersonality.c ../src/vtpens.c ../src/vtinput.c ../src/vtdownload.c fake_dos.c ../src/site_prefs.c ../src/prefs_file.c ../src/palette.c $(VTCON)/engine/vtengine.c $(VTCON)/render/glyphmap.c
+                  $(VTCON)/engine/vtengine.c $(VTCON)/render/glyphmap.c $(VTCON)/copper/ca.c
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-parameter -D_DEFAULT_SOURCE -DPCP_HOST -Ishim -include exec/types.h -I$(VTCON)/engine -I$(VTCON)/render -I$(VTCON)/copper \
+	      -o $@ test_term_engine.c ../src/glyphraster.c ../src/screenfont.c ../src/vtpersonality.c ../src/vtpens.c ../src/vtinput.c ../src/vtdownload.c fake_dos.c ../src/site_prefs.c ../src/prefs_file.c ../src/palette.c $(VTCON)/engine/vtengine.c $(VTCON)/render/glyphmap.c $(VTCON)/copper/ca.c
 
 # A PETSCII mode change (an Address Book entry starts or ends) must take the
 # full reopen on every renderer: OpenDisplay() drops the old mode's kept text
