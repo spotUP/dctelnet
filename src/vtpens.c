@@ -44,6 +44,34 @@ UBYTE Vt_PenFor(vt_color c, const UWORD ansi[16])
     return (UBYTE)bestPen;
 }
 
+static void CountPen(vt_color c, BOOL exact256, const UWORD ansi[16], UWORD cnt[16], UWORD weight)
+{
+    if (exact256 && c >= 16 && c != VT_COLOR_DEFAULT && c != VT_COLOR_DEFAULT_BG)
+        return;
+    cnt[Vt_PenFor(c, ansi)] += weight;
+}
+
+void Vt_CountPens(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
+                  BOOL exact256, const UWORD ansi[16], UWORD cnt[16])
+{
+    int i;
+
+    for (i = 0; i < 16; i++)
+        cnt[i] = 0;
+    for (i = 0; i < n; i++)
+    {
+        vt_cell cell = cells[i];
+        vt_color fg, bg;
+
+        if (steady)
+            cell.attr &= (vt_attr)~VT_ATTR_BLINK;
+        vt_resolve_colors(t, &cell, &fg, &bg);
+        if (cell.ch != ' ' || (cell.attr & VT_ATTR_UNDERLINE))
+            CountPen(fg, exact256, ansi, cnt, 1);
+        CountPen(bg, exact256, ansi, cnt, 2);
+    }
+}
+
 #ifndef HAM_KEY
 #define HAM_KEY 0x00000800UL
 #endif

@@ -14,6 +14,13 @@
  * wins a tie). ansi: the 16 pens as RGB4, pen n holds ANSI colour n. */
 UBYTE Vt_PenFor(vt_color c, const UWORD ansi[16]);
 
+/* Copper colours: the weight of each of the 16 pens in a row of n cells,
+ * drawn as VtDraw() does (steady: the blink flag is dropped, not turned into
+ * a bright background): 1 for a cell's text, 2 for its background. exact256:
+ * colours over 15 have pens of their own (Vt_ObtainsPens()), not counted. */
+void Vt_CountPens(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
+                  BOOL exact256, const UWORD ansi[16], UWORD cnt[16]);
+
 /* Does a screen get obtained pens for the 256 colours and direct colours?
  * Yes when its palette is larger than the 16 ANSI pens: more than 4 planes
  * (32, 64, 128 or 256 colour screens, RTG true/high colour), graphics.library

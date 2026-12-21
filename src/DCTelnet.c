@@ -459,7 +459,7 @@ static int BuiltinInit(void)
                          x0, y0, win->Width - win->BorderLeft - win->BorderRight,
                          win->Height - win->BorderTop - win->BorderBottom,
                          petsciiFont ? petsciiFont : ansiFont);
-    term_set_pens(ansiOwnPens ? ansiColourPens : NULL);
+    VtSetPens(ansiOwnPens ? ansiColourPens : NULL);
     if (res == 0)
         res = VtOpen();
     return res;
@@ -1022,6 +1022,13 @@ static void ScheduleKeepAlive(void)
               ? NowTicks() + (ULONG)prefs.AntiIdleMinutes * 60 * TICKS_PER_SECOND : 0);
 }
 
+// The copper colours go off and on by themselves (ca_flipped) without a
+// signal, so they are looked at while they are open.
+static void ScheduleCopperLook(void)
+{
+    Ticks_Set(&ticks, TICK_COPPER, vtCopper ? NowTicks() + VT_COPPER_LOOK : 0);
+}
+
 // Reopen the display when the C64 display it shows no longer matches what
 // the connection state and Terminal Type PETSCII want.
 static void SyncPetsciiDisplay(void)
@@ -1518,6 +1525,11 @@ static void TimerTick(void)
         LocalPrint("Redialling...\r\n");
         pendingConnect = redialConnect;
         pendingConnect.active = TRUE;           // the main loop connects
+    }
+    if (due & TICK_COPPER)
+    {
+        VtCopperTick();
+        ScheduleCopperLook();
     }
     if ((due & TICK_NOP) && isConnected)
     {
@@ -5695,30 +5707,79 @@ static void ClosePetsciiFonts(void)
 // The ANSI colours for ibmcon and the built-in renderer on the Workbench: 16
 // shared pens of exactly the renderer's colours (Palette_Get) from its palette
 // (V39), given back with ReleaseWorkbenchPens().
+static void ObtainAnsiPens(const UWORD colours[16])
+{
+    UWORD i;
+
+    for (i = 0; i < 16; i++)
+        ansiColourPens[i] = ObtainNearestPen(scr->ViewPort.ColorMap, Palette_RGB32(colours[i]),
+                                             PRECISION_EXACT, &wbPenOwned[i]);
+}
+
+static void ReleaseAnsiPens(void)
+{
+    UWORD i;
+
+    for (i = 0; i < 16; i++)
+        if (wbPenOwned[i])
+            ReleasePen(scr->ViewPort.ColorMap, ansiColourPens[i]);
+}
+
+// The built-in renderer on a Workbench without a pen for every colour: the
+// copper shows the others, row by row. Its pens are taken before the ANSI
+// colours', which may not leave a free one. Refused (graphics card, HAM, no
+// copper time, ...): the nearest pens stay, as without it.
+static void OpenCopperColours(const UWORD colours[16])
+{
+    UWORD i;
+    WORD why;
+    ULONG own = 0, rgb[3];
+
+    if (!STATE_IS(APP_RENDERER_BUILTIN))
+        return;
+    for (i = 0; i < 16; i++)
+    {
+        GetRGB32(scr->ViewPort.ColorMap, ansiColourPens[i], 1, rgb);
+        if (((rgb[0] >> 28) << 8 | (rgb[1] >> 28) << 4 | rgb[2] >> 28) != (colours[i] & 0xFFF))
+            break;
+    }
+    if (i == 16)
+        return;
+    if (ansiColourPens[0] < 32) own |= 1UL << ansiColourPens[0];
+    if (ansiColourPens[7] < 32) own |= 1UL << ansiColourPens[7];
+    ReleaseAnsiPens();
+    CopyMem((APTR)colours, vtCopperRgb, sizeof(vtCopperRgb));
+    vtCopper = ca_open(win, VT_COPPER_PENS, own, &why);
+    ObtainAnsiPens(colours);
+    ScheduleCopperLook();
+    TimerArm();
+}
+
 static void ObtainWorkbenchPens(void)
 {
-    UWORD i, colours[16];
+    UWORD colours[16];
 
     if (!STATE_IS(APP_RENDERER_IBMCON_DEVICE | APP_RENDERER_BUILTIN) || STATE_IS(APP_FULLSCREEN)
         || GfxBase->LibNode.lib_Version < 39 || wbPensObtained)
         return;
     Palette_Get(&prefs, colours);
-    for (i = 0; i < 16; i++)
-        ansiColourPens[i] = ObtainNearestPen(scr->ViewPort.ColorMap, Palette_RGB32(colours[i]),
-                                             PRECISION_EXACT, &wbPenOwned[i]);
+    ObtainAnsiPens(colours);
+    OpenCopperColours(colours);
     wbPensObtained = TRUE;
     ansiOwnPens = TRUE;
 }
 
 static void ReleaseWorkbenchPens(void)
 {
-    UWORD i;
-
     if (!wbPensObtained)
         return;
-    for (i = 0; i < 16; i++)
-        if (wbPenOwned[i])
-            ReleasePen(scr->ViewPort.ColorMap, ansiColourPens[i]);
+    if (vtCopper)
+    {
+        ca_close(vtCopper);     // the window and its screen are still open
+        vtCopper = NULL;
+        ScheduleCopperLook();
+    }
+    ReleaseAnsiPens();
     wbPensObtained = FALSE;
     ansiOwnPens = FALSE;
 }
@@ -5742,11 +5803,16 @@ static void RenewWorkbenchPens(void)
 {
     if (!wbPensObtained || (!isConDeviceOpened && STATE_IS_NOT(APP_RENDERER_BUILTIN)))
         return;
+    if (STATE_IS(APP_RENDERER_BUILTIN))
+        VtReleasePens();        // their stand-ins were chosen for the old copper pens
     ReleaseWorkbenchPens();
     ObtainWorkbenchPens();
     SendPenTable();
     if (STATE_IS(APP_RENDERER_BUILTIN))
-        term_set_pens(ansiOwnPens ? ansiColourPens : NULL);
+    {
+        VtSetPens(ansiOwnPens ? ansiColourPens : NULL);
+        VtRedraw();
+    }
 }
 
 /**

@@ -16,7 +16,8 @@
 #define TICK_REDIAL  0x02
 #define TICK_NOP     0x04
 #define TICK_WAITFOR 0x08       /* a wait for a text times out */
-#define TICK_KINDS   4
+#define TICK_COPPER  0x10       /* look whether the copper colours went off or on */
+#define TICK_KINDS   5
 
 struct Ticks
 {

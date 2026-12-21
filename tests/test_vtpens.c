@@ -54,8 +54,32 @@ static void test_24_bit_matches_the_same_256_colour(void)
     assert(Vt_PenFor(VT_RGB(0x00, 0xAA, 0x00), ansi) == 2);   /* exact pen 2 */
 }
 
+static void test_count_pens_for_the_copper(void)
+{
+    vt_callbacks cb;
+    vt_term *t;
+    UWORD cnt[16];
+    int n;
+    const vt_cell *c;
+    const char *s = "\033[31mab\033[42m \033[0;38;5;196mc\033[0;5;44m ";
+
+    memset(&cb, 0, sizeof cb);
+    t = vt_new(8, 2, 0, &cb, NULL);
+    vt_write(t, (const vt_u8 *)s, (long)strlen(s));
+    c = vt_row(t, 0, &n);
+    Vt_CountPens(t, c, n, TRUE, FALSE, ansi, cnt);
+    assert(cnt[1] == 3);        /* a, b and the nearest pen of colour 196 */
+    assert(cnt[2] == 2);        /* a blank: its background only */
+    assert(cnt[4] == 2 && cnt[12] == 0);        /* steady blink: no bright background */
+    assert(cnt[7] == 0 && cnt[0] == 2 * 6);     /* blank cells draw no text */
+    Vt_CountPens(t, c, n, TRUE, TRUE, ansi, cnt);
+    assert(cnt[1] == 2);        /* colour 196 has its own pen */
+    vt_free(t);
+}
+
 int main(void)
 {
+    test_count_pens_for_the_copper();
     test_xterm_table_matches_the_engine();
     test_defaults_and_low_colours();
     test_256_colours_take_the_nearest_pen();

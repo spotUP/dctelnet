@@ -26,6 +26,8 @@
 #include "vtpens.h"
 #include "pen_rule.h"
 #include "pic_pens.h"
+#include "ca.h"
+#include "ca_amiga.h"
 #include "vtinput.h"
 #include "glyphraster.h"
 #include "vtdownload.h"
@@ -64,7 +66,7 @@ static int VtScrollbackCap(void)
  * has a free one, else the nearest pen it has. Every other screen, the
  * default colours and c < 16 keep Vt_PenFor() and never call it (the 68000
  * path). */
-#define VT_TC_MAX 240
+#define VT_TC_MAX (256 - 16 - CA_MAXK)      /* the last CA_MAXK slots: the copper pens */
 static struct { ULONG rgb; LONG pen; } vtTc[VT_TC_MAX];
 static int vtTcN, vtTcLast;
 static BOOL vtTrueColour;
@@ -79,6 +81,92 @@ static long VtPenBest(void *u, unsigned long rgb, int exact)
                                (rgb & 0xFF) * 0x01010101UL,
                                OBP_Precision, exact ? PRECISION_EXACT : PRECISION_IMAGE,
                                OBP_FailIfBad, exact ? TRUE : FALSE, TAG_END);
+}
+
+/* Copper ANSI colours (vtcon's copper/ca_amiga.h): in a Workbench window the
+ * copper reloads a few pens on every text row with the colours that row needs
+ * and the Workbench has no exact pen for. NULL: every colour is on its stock
+ * pen, as ObtainWorkbenchPens() found it.
+ * shortcut: Workbench window only; a screen of its own with 16 or more
+ * colours shows them all already. Add 4 and 8 colour own screens on demand. */
+#define VT_COPPER_PENS 4            /* pens reloaded per row (UP-Term's default) */
+#define VT_COPPER_SLOT (256 - CA_MAXK)
+#define VT_COPPER_LOOK 5            /* ticks between two looks at ca_flipped() */
+static ca_win *vtCopper;
+static UWORD vtCopperRgb[16];       /* the ANSI colours, 12 bits */
+static UBYTE vtStockPen[16];        /* their pens, before ca_spare() */
+
+/* pen itself, or its stand-in while the copper reloads it. */
+static UBYTE VtSparePen(LONG pen)
+{
+    return (UBYTE)(vtCopper ? ca_spare(vtCopper, (WORD)pen) : pen);
+}
+
+/* The ANSI colours' pens (NULL: 0-15) and the copper's, to the engine. */
+static void VtSetPens(const UBYTE *pens)
+{
+    UBYTE map[16];
+    WORD i;
+
+    if (!vtCopper) {
+        term_set_pens(pens);
+        return;
+    }
+    for (i = 0; i < 16; i++) {
+        vtStockPen[i] = pens[i];
+        map[i] = VtSparePen(pens[i]);
+    }
+    term_set_pens(map);
+    for (i = 0; i < ca_k(vtCopper); i++)
+        term_set_pen((UBYTE)(VT_COPPER_SLOT + i), ca_pens(vtCopper)[i]);
+    /* the copper pens need the RastPort path, also when the map is 0-15 */
+    term_pens_ansi = 0;
+    term_covered(TRUE);
+}
+
+/* Give the copper its colours for rows y0 <= y < y1. TRUE when a row's copper
+ * colours changed: its other cells must be drawn again too. */
+static BOOL VtCopperRows(int y0, int y1)
+{
+    unsigned char exact[16];
+    UWORD cnt[16];
+    struct CaRow row;
+    BOOL changed = FALSE;
+    BOOL gzz = (win->Flags & WFLG_GIMMEZEROZERO) != 0;
+    int y, i, n;
+
+    ca_geometry(vtCopper, (WORD)(TERM_PX(0) + (gzz ? win->BorderLeft : 0)),
+                (WORD)(TERM_PY(0) + (gzz ? win->BorderTop : 0)),
+                (WORD)(1 << term_xs), 8, term_cols, term_rows);
+    for (i = 0; i < 16; i++)
+        exact[i] = (unsigned char)ca_shows(vtCopper, vtStockPen[i], vtCopperRgb[i]);
+    exact[0] = 1;       /* the paper: the same pen as the window's margins */
+    for (y = y0; y < y1; y++) {
+        const vt_cell *c = vt_row(vtTerm, y - vtScrollOff, &n);
+
+        if (!c)
+            continue;
+        Vt_CountPens(vtTerm, c, n < term_cols ? n : term_cols, prefs.Blink == BLINK_STEADY,
+                     vtTrueColour, prefs.AnsiColors, cnt);
+        ca_assign(cnt, exact, 16, ca_k(vtCopper), &row);
+        if (ca_row(vtCopper, (WORD)y, &row, vtCopperRgb))
+            changed = TRUE;
+    }
+    return changed && ca_active(vtCopper);
+}
+
+/* The slot each ANSI colour is drawn with on row y. */
+static void VtRowSlots(int y, UBYTE slot[16])
+{
+    WORD i, j, pen;
+
+    for (i = 0; i < 16; i++) {
+        slot[i] = (UBYTE)i;
+        if (vtCopper && !term_cursor_paint && (pen = ca_pen(vtCopper, (WORD)y, i)) >= 0)
+            for (j = 0; j < ca_k(vtCopper); j++)
+                if (ca_pens(vtCopper)[j] == pen)
+                    slot[i] = (UBYTE)(VT_COPPER_SLOT + j);
+    }
 }
 
 /* The pen to draw colour c with. */
@@ -106,7 +194,7 @@ static UBYTE VtPenFor(vt_color c)
         return Vt_PenFor(c, prefs.AnsiColors);
     vtTc[vtTcN].rgb = rgb;
     vtTc[vtTcN].pen = pen;
-    term_set_pen((UBYTE)(16 + vtTcN), (UBYTE)pen);
+    term_set_pen((UBYTE)(16 + vtTcN), VtSparePen(pen));
     vtTcLast = vtTcN;
     return (UBYTE)(16 + vtTcN++);
 }
@@ -345,7 +433,7 @@ static BOOL VtPicMake(struct VtPic *s, const vt_image_view *v)
     }
     nc = nf;
     for (i = 0; i < got; i++) {
-        s->cpen[nc] = s->held[i];
+        s->cpen[nc] = VtSparePen(s->held[i]);
         cand[nc++] = pick[i];
     }
     cp = (pm_palette *)s->mem;
@@ -937,7 +1025,12 @@ static void VtDraw(void *user, int x0, int y0, int x1, int y1)
      * term_init_area() has cleared the area already. */
     if (!vtTerm)
         return;
+    if (vtCopper && !term_cursor_paint && VtCopperRows(y0, y1)) {
+        x0 = 0;
+        x1 = term_cols;
+    }
     for (y = y0; y < y1; y++) {
+        UBYTE slot[16];
         const vt_cell *c = vt_row(vtTerm, y - vtScrollOff, &n);
         if (!c)
             continue;
@@ -952,6 +1045,7 @@ static void VtDraw(void *user, int x0, int y0, int x1, int y1)
             VtRowCover(y - vtScrollOff, c, n, &cover);
         cur_y = (WORD)y;
         term_sync_row_base();
+        VtRowSlots(y, slot);
         for (x = x0; x < x1 && x < n; x++) {
             vt_color fg, bg;
             vt_u32 ch = c[x].ch;
@@ -975,6 +1069,8 @@ static void VtDraw(void *user, int x0, int y0, int x1, int y1)
             vt_resolve_colors(vtTerm, &cell, &fg, &bg);
             term_pen_fg = VtPenFor(fg);
             term_pen_bg = VtPenFor(bg);
+            if (term_pen_fg < 16) term_pen_fg = slot[term_pen_fg];
+            if (term_pen_bg < 16) term_pen_bg = slot[term_pen_bg];
             if (term_cursor_paint) {    /* the cursor block: this cell, other pens */
                 UBYTE block, text;
                 term_cursor_pens(term_pen_bg, &block, &text);
@@ -1019,6 +1115,8 @@ static void VtDraw(void *user, int x0, int y0, int x1, int y1)
             vt_resolve_colors(vtTerm, &blank, &bfg, &bbg);
             term_pen_fg = VtPenFor(bfg);
             term_pen_bg = VtPenFor(bbg);
+            if (term_pen_fg < 16) term_pen_fg = slot[term_pen_fg];
+            if (term_pen_bg < 16) term_pen_bg = slot[term_pen_bg];
             atr_under = 0;
             for (; x < x1; x++)
                 term_glyph((WORD)x, (UBYTE)' ');
@@ -1039,6 +1137,8 @@ static void VtCursorCell(WORD x, WORD y)
 
 static void VtScroll(void *user, int top, int bottom, int n)
 {
+    if (vtCopper)
+        ca_scroll(vtCopper, (WORD)top, (WORD)bottom, (WORD)n);
     /* pcansi's default background is colour 0 */
     term_rect_scroll(0, (WORD)top, term_cols, (WORD)(bottom - top), 0, (WORD)-n, 0);
 }
@@ -1658,6 +1758,25 @@ static void VtRedraw(void)
     VtLayersLock();
     cursor_hide();
     VtDraw(NULL, 0, 0, term_cols, term_rows);
+    term_flush();
+    VtSyncCursor();
+    cursor_show();
+    VtLayersUnlock();
+}
+
+/* The copper colours went off (the window moves, is covered) or came back:
+ * only the rows that use them look different. */
+static void VtCopperTick(void)
+{
+    int y;
+
+    if (!vtCopper || !vtTerm || !ca_flipped(vtCopper))
+        return;
+    VtLayersLock();
+    cursor_hide();
+    for (y = 0; y < term_rows; y++)
+        if (ca_lit(vtCopper, (WORD)y))
+            VtDraw(NULL, 0, y, term_cols, y + 1);
     term_flush();
     VtSyncCursor();
     cursor_show();
