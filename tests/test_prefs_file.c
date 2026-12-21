@@ -204,6 +204,10 @@ static void test_the_built_in_renderer_fits_any_screen_of_80x25_cells(void)
     p.DisplayWidth = 640; p.DisplayHeight = 199;
     assert(!Prefs_ScreenFits(&p));
     p.DisplayHeight = 256; p.DisplayDepth = 3;
+    assert(Prefs_ScreenFits(&p));              /* 8 colours, copper pens */
+    p.DisplayDepth = 2;
+    assert(Prefs_ScreenFits(&p));              /* 4 colours, copper pens */
+    p.DisplayDepth = 1;
     assert(!Prefs_ScreenFits(&p));
     p.State = APP_RENDERER_IBMCON_DEVICE; p.DisplayWidth = 1920; p.DisplayHeight = 1200; p.DisplayDepth = 8;
     assert(!Prefs_ScreenFits(&p));             /* ibmcon.device crashes there */
