@@ -125,8 +125,37 @@ static void test_a_row_of_256_colours_on_4_pens(void)
     assert(Vt_NearestPen(shown, 4, 0xF00, 2) != 2);
 }
 
+static void test_ibmcon_cells_for_the_copper(void)
+{
+    static const UBYTE cells[] = {
+        'a', 12, 1, 0,          /* text 1, background 2 */
+        ' ', 12, 1, 0,          /* a space shows no text */
+        ' ', 12, 1, 0x01,       /* unless it is underlined */
+        'b', 12, 1, 0x20,       /* reverse */
+        'c', 3, 5, 0x40,        /* blinks: ibmcon draws it */
+        'd', 9, 0, 0            /* colour 9 looks like 4 here */
+    };
+    UBYTE canon[256], fg, bg;
+    UWORD cnt[16];
+    int i;
+
+    for (i = 0; i < 256; i++)
+        canon[i] = (UBYTE)i;
+    canon[9] = 4;
+    Vt_ConsoleCount(cells, 6, FALSE, canon, cnt);
+    assert(cnt[12] == 1 + 0 + 1 + 2 && cnt[1] == 2 + 2 + 2 + 1);
+    assert(cnt[3] == 0 && cnt[5] == 0 && cnt[4] == 1 && cnt[9] == 0 && cnt[0] == 2);
+    Vt_ConsoleCount(cells, 6, TRUE, canon, cnt);
+    assert(cnt[3] == 1 && cnt[5] == 2);
+
+    assert(Vt_ConsoleCell(cells + 12, FALSE, &fg, &bg) && fg == 1 && bg == 12);
+    assert(!Vt_ConsoleCell(cells + 16, FALSE, &fg, &bg));
+    assert(Vt_ConsoleCell(cells + 16, TRUE, &fg, &bg) && fg == 3 && bg == 5);
+}
+
 int main(void)
 {
+    test_ibmcon_cells_for_the_copper();
     test_a_row_of_256_colours_on_4_pens();
     test_count_pens_for_the_copper();
     test_xterm_table_matches_the_engine();

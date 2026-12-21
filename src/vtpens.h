@@ -36,6 +36,16 @@ void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
                    const UBYTE canon[256], const UBYTE exact[256], WORD k,
                    struct CaRow *row);
 
+/* A cell as ibmcon.device's READTEXT gives it (character, text colour,
+ * background, flags; bold and bright backgrounds are in the colours already):
+ * its colours as shown, reversed when it is reverse. FALSE: it blinks (never
+ * with ice, bright backgrounds), and ibmcon draws it. */
+BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, UBYTE *fg, UBYTE *bg);
+
+/* Vt_CountPens() for n such cells, by canonical colour. */
+void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
+                     UWORD cnt[16]);
+
 /* The pen of 0..n-1 whose colour (shown, 12 bits) is nearest to rgb12, the
  * lowest on a tie. not: a pen to leave out, or -1. */
 UBYTE Vt_NearestPen(const UWORD *shown, WORD n, UWORD rgb12, WORD not);

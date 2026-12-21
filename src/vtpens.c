@@ -169,6 +169,37 @@ UBYTE Vt_NearestPen(const UWORD *shown, WORD n, UWORD rgb12, WORD not)
     return bestPen;
 }
 
+#define CONSOLE_UNDERLINE 0x01
+#define CONSOLE_REVERSE   0x20
+#define CONSOLE_BLINK     0x40
+
+BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, UBYTE *fg, UBYTE *bg)
+{
+    BOOL reverse = (cell[3] & CONSOLE_REVERSE) != 0;
+
+    *fg = cell[reverse ? 2 : 1] & 15;
+    *bg = cell[reverse ? 1 : 2] & 15;
+    return ice || !(cell[3] & CONSOLE_BLINK);
+}
+
+void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
+                     UWORD cnt[16])
+{
+    UBYTE fg, bg;
+    WORD i;
+
+    for (i = 0; i < 16; i++)
+        cnt[i] = 0;
+    for (; n > 0; n--, cells += 4)
+    {
+        if (!Vt_ConsoleCell(cells, ice, &fg, &bg))
+            continue;
+        cnt[canon[bg]] += 2;
+        if (cells[0] != ' ' || (cells[3] & CONSOLE_UNDERLINE))
+            cnt[canon[fg]]++;
+    }
+}
+
 #define VT_LOOKS_DIFFERENT 48           /* 4 of 15 steps on every gun */
 
 void Vt_RowPens(const UWORD *shown, WORD n, const UWORD rgb12[256], UBYTE cache[256],
