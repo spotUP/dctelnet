@@ -90,6 +90,7 @@ static void test_toggles_follow_their_state_bits(void) {
         { MENU_RAW_CONNECTION, APP_RAW_CONNECTION },
         { MENU_RLOGIN, APP_RLOGIN },
         { MENU_FAST_SCROLL, APP_FAST_SCROLL_ENABLED },
+        { MENU_RESPONSE_TIME, APP_RESPONSE_TIME_VISIBLE },
     };
     size_t i, j;
     for (i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
