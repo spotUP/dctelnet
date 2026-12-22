@@ -31,6 +31,14 @@ static void SelectionHide(void);
 // nearest pens. The copper has 128 rows (ca_amiga.c), raise both together.
 static struct { UWORD rows, top, bottom; WORD n; UBYTE row[256]; } ibmconDrawn;
 
+#define IBMCON_ROW_DRAWN 1              // ibmconDrawn.row for IbmconCopperRows():
+#define IBMCON_ROW_WHOLE 2              // every cell again
+
+struct IbmconRow {                      // a row as read back; its cells follow
+    WORD n;
+    struct CaRow colours;
+};
+
 static BOOL IbmconAsk(UWORD command, APTR data, ULONG length, ULONG offset)
 {
     writeConsoleReq->io_Command = command;
@@ -46,30 +54,15 @@ static BOOL IbmconDamage(void)
     return IbmconAsk(IBMCMD_GETDAMAGE, &ibmconDrawn, sizeof(ibmconDrawn), 0);
 }
 
-// Row y (from 0) in its copper colours: every cell (whole, or when the row's
-// colours changed), else those ibmcon's own pens are wrong for, and cell
-// force (-1: none).
-static void IbmconCopperRow(WORD y, BOOL whole, WORD force)
+// The n cells of row y (from 0) in its copper colours: every one (whole), else
+// those ibmcon's own pens are wrong for, and cell force (-1: none).
+static void IbmconCopperRow(WORD y, const UBYTE *cells, WORD n, BOOL whole, WORD force)
 {
-    static UBYTE cells[SCREENFONT_MAX_COLS * 4];
     char text[SCREENFONT_MAX_COLS];
-    unsigned char exact[16];
-    UWORD cnt[16];
-    struct CaRow row;
     struct RastPort rp = *win->RPort;
-    WORD xs = rp.Font->tf_XSize, x, n, start = 0, run = 0;
+    WORD xs = rp.Font->tf_XSize, x, start = 0, run = 0;
     UBYTE f0 = 0, b0 = 0, s0 = 0;
 
-    if (!IbmconAsk(IBMCMD_READTEXT, cells, sizeof(cells), (ULONG)y + 1))
-        return;
-    n = (WORD)(writeConsoleReq->io_Actual / 4);
-    if (n > ibmconCols)
-        n = ibmconCols;
-    Vt_ConsoleCount(cells, n, ibmconIce, vtCanon, cnt);
-    VtExactPens(exact);
-    ca_assign(cnt, exact, 16, ca_k(vtCopper), &row);
-    if (ca_row(vtCopper, y, &row, vtCopperRgb))
-        whole = TRUE;
     VtRowColoursBegin(y, ibmconPens[0]);
 
     rp.Mask = 0xFF;
@@ -127,6 +120,68 @@ static void IbmconCopperRow(WORD y, BOOL whole, WORD force)
     }
 }
 
+// The rows marked in ibmconDrawn.row, after the scroll in ibmconDrawn. force:
+// a cell of row forceY to draw in any case (-1: none).
+//
+// Every row is read before the copper hears of the first change. Its worker
+// then builds the whole window's list, which takes a 68000 longer than a time
+// slice; ibmcon's process answers at the same priority, so each row read after
+// that waits behind the worker, for a list the next row makes stale again.
+static void IbmconCopperRows(WORD force, WORD forceY)
+{
+    ULONG cellBytes = (ULONG)ibmconCols * 4, stride = sizeof(struct IbmconRow) + cellBytes, count = 0;
+    unsigned char exact[16];
+    UWORD cnt[16];
+    UBYTE *rows, *p;
+    WORD y;
+
+    for (y = 0; y < ibmconRows; y++)
+        if (ibmconDrawn.row[y])
+            count++;
+    rows = count ? (UBYTE *)AllocVec(count * stride, MEMF_ANY) : NULL;
+    if (count && !rows)
+        vtCopperStale = TRUE;           // IbmconCopperTick() tries again
+    VtExactPens(exact);
+    for (y = 0, p = rows; rows && y < ibmconRows; y++)
+    {
+        struct IbmconRow *r = (struct IbmconRow *)p;
+
+        if (!ibmconDrawn.row[y])
+            continue;
+        if (!IbmconAsk(IBMCMD_READTEXT, r + 1, cellBytes, (ULONG)y + 1))
+        {
+            ibmconDrawn.row[y] = 0;
+            continue;
+        }
+        r->n = (WORD)(writeConsoleReq->io_Actual / 4);
+        Vt_ConsoleCount((UBYTE *)(r + 1), r->n, ibmconIce, vtCanon, cnt);
+        ca_assign(cnt, exact, 16, ca_k(vtCopper), &r->colours);
+        p += stride;
+    }
+
+    if (ibmconDrawn.n)
+        ca_scroll(vtCopper, (WORD)(ibmconDrawn.top - 1), (WORD)ibmconDrawn.bottom, ibmconDrawn.n);
+    if (!rows)
+        return;
+    for (y = 0, p = rows; y < ibmconRows; y++)
+        if (ibmconDrawn.row[y])
+        {
+            if (ca_row(vtCopper, y, &((struct IbmconRow *)p)->colours, vtCopperRgb))
+                ibmconDrawn.row[y] = IBMCON_ROW_WHOLE;
+            p += stride;
+        }
+    for (y = 0, p = rows; y < ibmconRows; y++)
+        if (ibmconDrawn.row[y])
+        {
+            struct IbmconRow *r = (struct IbmconRow *)p;
+
+            IbmconCopperRow(y, (UBYTE *)(r + 1), r->n, ibmconDrawn.row[y] == IBMCON_ROW_WHOLE,
+                            y == forceY ? force : -1);
+            p += stride;
+        }
+    FreeVec(rows);
+}
+
 // The window's text area, and ibmcon's cursor and modes, before rows are drawn.
 static BOOL IbmconCopperBegin(void)
 {
@@ -136,7 +191,7 @@ static BOOL IbmconCopperBegin(void)
 
     TerminalGrid(&cols, &rows);
     ibmconCols = cols > SCREENFONT_MAX_COLS ? SCREENFONT_MAX_COLS : (WORD)cols;
-    ibmconRows = (WORD)rows;
+    ibmconRows = rows > sizeof(ibmconDrawn.row) ? (WORD)sizeof(ibmconDrawn.row) : (WORD)rows;
     ca_geometry(vtCopper, gzz ? win->BorderLeft : 0, gzz ? win->BorderTop : 0,
                 font->tf_XSize, font->tf_YSize, ibmconCols, ibmconRows);
     if (!IbmconAsk(IBMCMD_GETCURSOR, NULL, 0, 0))
@@ -155,8 +210,9 @@ static void IbmconCopperAgain(BOOL all)
     WORD y;
 
     for (y = 0; y < ibmconRows; y++)
-        if (all || ca_lit(vtCopper, y))
-            IbmconCopperRow(y, TRUE, -1);
+        ibmconDrawn.row[y] = all || ca_lit(vtCopper, y) ? IBMCON_ROW_WHOLE : 0;
+    ibmconDrawn.n = 0;                  // no scroll with them
+    IbmconCopperRows(-1, -1);
 }
 
 // After text went to ibmcon.
@@ -171,15 +227,11 @@ static void IbmconCopperUpdate(void)
     n      = ibmconDrawn.n;
     if (!IbmconCopperBegin())
         return;
-    if (n)
+    if (n && ibmconSkipY >= top && ibmconSkipY < bottom)
     {
-        ca_scroll(vtCopper, top, bottom, n);
-        if (ibmconSkipY >= top && ibmconSkipY < bottom)
-        {
-            ibmconSkipY -= n;
-            if (ibmconSkipY < top || ibmconSkipY >= bottom)
-                ibmconSkipY = -1;       // scrolled away
-        }
+        ibmconSkipY -= n;
+        if (ibmconSkipY < top || ibmconSkipY >= bottom)
+            ibmconSkipY = -1;           // scrolled away
     }
     skipX = ibmconSkipX;
     skipY = ibmconSkipY;
@@ -187,9 +239,10 @@ static void IbmconCopperUpdate(void)
         ibmconSkipY = -1;               // the cursor left it: drawn below
     else
         skipY = -1;
-    for (y = 0; y < ibmconRows && y < (WORD)sizeof(ibmconDrawn.row); y++)
-        if (y == skipY || (y < (WORD)ibmconDrawn.rows && ibmconDrawn.row[y]))
-            IbmconCopperRow(y, FALSE, y == skipY ? skipX : -1);
+    for (y = 0; y < ibmconRows; y++)
+        ibmconDrawn.row[y] = y == skipY || (y < (WORD)ibmconDrawn.rows && ibmconDrawn.row[y])
+                           ? IBMCON_ROW_DRAWN : 0;
+    IbmconCopperRows(skipX, skipY);
     if (ca_flipped(vtCopper))
         IbmconCopperAgain(FALSE);
 }
