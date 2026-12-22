@@ -200,6 +200,28 @@ void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256
     }
 }
 
+void Vt_KeepCopperPens(struct CaRow *row, const WORD pen[], const UBYTE *pens)
+{
+    struct CaRow ranked = *row;
+    UBYTE placed[CA_MAXK] = { 0 }, taken[CA_MAXK] = { 0 };
+    WORD i, j;
+
+    for (i = 0; i < ranked.n; i++)
+        for (j = 0; j < ranked.n; j++)
+            if (pen[i] == (WORD)pens[j])
+            {
+                row->col[j] = ranked.col[i];
+                placed[i] = taken[j] = 1;
+            }
+    for (i = j = 0; i < ranked.n; i++)
+        if (!placed[i])
+        {
+            while (taken[j])
+                j++;
+            row->col[j++] = ranked.col[i];
+        }
+}
+
 #define VT_LOOKS_DIFFERENT 48           /* 4 of 15 steps on every gun */
 
 void Vt_RowPens(const UWORD *shown, WORD n, const UWORD rgb12[256], UBYTE cache[256],

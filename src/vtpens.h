@@ -46,6 +46,11 @@ BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, UBYTE *fg, UBYTE *bg);
 void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
                      UWORD cnt[16]);
 
+/* Colours a row keeps stay in their pens: pen[i] is the pen that shows row's
+ * colour i now (-1: none), pens the copper's pens in ca_row()'s order. Ranked
+ * afresh, the same colours in another order would draw the whole row again. */
+void Vt_KeepCopperPens(struct CaRow *row, const WORD pen[], const UBYTE *pens);
+
 /* The pen of 0..n-1 whose colour (shown, 12 bits) is nearest to rgb12, the
  * lowest on a tie. not: a pen to leave out, or -1. */
 UBYTE Vt_NearestPen(const UWORD *shown, WORD n, UWORD rgb12, WORD not);

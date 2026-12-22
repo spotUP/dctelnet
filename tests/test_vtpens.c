@@ -153,8 +153,24 @@ static void test_ibmcon_cells_for_the_copper(void)
     assert(Vt_ConsoleCell(cells + 16, TRUE, &fg, &bg) && fg == 3 && bg == 5);
 }
 
+static void test_a_row_keeps_the_pens_of_its_colours(void)
+{
+    static const UBYTE pens[4] = { 4, 5, 6, 7 };
+    static const WORD swapped[4] = { 5, 4, 6, -1 }, gone[2] = { 7, 4 }, none[4] = { -1, -1, -1, -1 };
+    struct CaRow row = { 4, { 1, 2, 3, 12 } };
+    struct CaRow two = { 2, { 9, 10 } };
+
+    Vt_KeepCopperPens(&row, none, pens);        /* a new row: by rank */
+    assert(row.n == 4 && row.col[0] == 1 && row.col[1] == 2 && row.col[2] == 3 && row.col[3] == 12);
+    Vt_KeepCopperPens(&row, swapped, pens);     /* only 12 is new */
+    assert(row.n == 4 && row.col[0] == 2 && row.col[1] == 1 && row.col[2] == 3 && row.col[3] == 12);
+    Vt_KeepCopperPens(&two, gone, pens);        /* pen 7 is past the two colours */
+    assert(two.n == 2 && two.col[0] == 10 && two.col[1] == 9);
+}
+
 int main(void)
 {
+    test_a_row_keeps_the_pens_of_its_colours();
     test_ibmcon_cells_for_the_copper();
     test_a_row_of_256_colours_on_4_pens();
     test_count_pens_for_the_copper();

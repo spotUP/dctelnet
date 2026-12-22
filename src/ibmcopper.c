@@ -61,7 +61,8 @@ static void IbmconCopperRow(WORD y, const UBYTE *cells, WORD n, BOOL whole, WORD
     char text[SCREENFONT_MAX_COLS];
     struct RastPort rp = *win->RPort;
     WORD xs = rp.Font->tf_XSize, x, start = 0, run = 0;
-    UBYTE f0 = 0, b0 = 0, s0 = 0;
+    UBYTE f = 0, b = 0, s = 0, f0 = 0, b0 = 0, s0 = 0;
+    BOOL ours = FALSE, other = FALSE;   // DCTelnet's to draw; in other pens than ibmcon's
 
     VtRowColoursBegin(y, ibmconPens[0]);
 
@@ -70,22 +71,17 @@ static void IbmconCopperRow(WORD y, const UBYTE *cells, WORD n, BOOL whole, WORD
     for (x = 0; x <= n; x++)
     {
         const UBYTE *cell = cells + x * 4;
-        UBYTE fg, bg, f = 0, b = 0, s = 0;
-        BOOL draw = x < n && Vt_ConsoleCell(cell, ibmconIce, &fg, &bg);
+        BOOL draw;
 
-        if (draw && y == ibmconCurY && x == ibmconCurX)
+        // a cell with its neighbour's colours and flags has its pens too
+        if (x < n && (!x || cell[1] != cell[-3] || cell[2] != cell[-2] || cell[3] != cell[-1]))
         {
-            // shortcut: also when the BBS hid the cursor, which ibmcon does not
-            // tell; the cell is drawn when the cursor leaves. Needs a mode bit.
-            ibmconSkipX = x;
-            ibmconSkipY = y;
-            draw = FALSE;
-        }
-        if (draw)
-        {
-            if (vtRowN)
+            UBYTE fg, bg;
+
+            ours = Vt_ConsoleCell(cell, ibmconIce, &fg, &bg);
+            if (ours && vtRowN)
                 Vt_RowPens(vtRowShown, vtRowN, vtCopperRgb, vtRowPen, vtCanon[fg], vtCanon[bg], &f, &b);
-            else
+            else if (ours)
             {
                 WORD pen = ca_pen(vtCopper, y, vtCanon[fg]);
 
@@ -94,7 +90,16 @@ static void IbmconCopperRow(WORD y, const UBYTE *cells, WORD n, BOOL whole, WORD
                 b = pen >= 0 ? (UBYTE)pen : ibmconPens[bg];
             }
             s = cell[3] & IBMCON_STYLES;
-            draw = whole || x == force || f != ibmconPens[fg] || b != ibmconPens[bg];
+            other = ours && (f != ibmconPens[fg] || b != ibmconPens[bg]);
+        }
+        draw = x < n && ours && (whole || other || x == force);
+        if (x < n && ours && y == ibmconCurY && x == ibmconCurX)
+        {
+            // shortcut: also when the BBS hid the cursor, which ibmcon does not
+            // tell; the cell is drawn when the cursor leaves. Needs a mode bit.
+            ibmconSkipX = x;
+            ibmconSkipY = y;
+            draw = FALSE;
         }
         if (run && (!draw || f != f0 || b != b0 || s != s0))
         {
@@ -166,7 +171,13 @@ static void IbmconCopperRows(WORD force, WORD forceY)
     for (y = 0, p = rows; y < ibmconRows; y++)
         if (ibmconDrawn.row[y])
         {
-            if (ca_row(vtCopper, y, &((struct IbmconRow *)p)->colours, vtCopperRgb))
+            struct CaRow *colours = &((struct IbmconRow *)p)->colours;
+            WORD pen[CA_MAXK], i;
+
+            for (i = 0; i < colours->n; i++)
+                pen[i] = ca_pen(vtCopper, y, colours->col[i]);
+            Vt_KeepCopperPens(colours, pen, ca_pens(vtCopper));
+            if (ca_row(vtCopper, y, colours, vtCopperRgb))
                 ibmconDrawn.row[y] = IBMCON_ROW_WHOLE;
             p += stride;
         }
