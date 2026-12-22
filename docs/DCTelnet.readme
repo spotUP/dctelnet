@@ -2,7 +2,7 @@ Short:        DCTelnet - Telnet/BBS client with Zmodem
 Author:       Bruno FREDERIC
 Uploader:     bruno.frederic+aminet@gm...
 Type:         comm/tcp
-Version:      2.0-UP/X
+Version:      2.0-UP/X2
 Architecture: m68k-amigaos >= 2.0
 Distribution: Aminet
 
@@ -39,7 +39,9 @@ https://eab.abime.net/showthread.php?t=121939
 
 ---
 
-v2.0-UP/X (unofficial pre-release) Changelog
+v2.0-UP/X2 (unofficial pre-release) Changelog
+
+Based on DCTelnet 2.0-dev by Bruno Frederic.
 
 See the History node of DCTelnet.guide for the list of changes.
 
@@ -61,6 +63,9 @@ See the History node of DCTelnet.guide for the list of changes.
 - Built-in terminal renderer (default on 68020 and better): UTF-8, xterm,
   256-colour and RGB text, mouse reports, bracketed paste, window titles
   and scrollback; the older renderers stay available (Display > Renderer)
+- RIPscrip graphics, and kitty and sixel pictures, in the built-in renderer
+- 256-colour text on 4 and 8-colour screens and in a Workbench window,
+  through the copper (Amiga chipset, Kickstart 3.0)
 - SSH (through ssh.library) and Rlogin connections
 - PETSCII mode for Commodore 64 BBSes, ANSI music, iCE Colours
 - Per-BBS settings, palette editor, RTG screen modes, ARexx port

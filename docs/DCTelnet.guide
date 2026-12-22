@@ -1,9 +1,9 @@
 @DATABASE "DCTelnet.guide"
-@$VER: DCTelnet.guide 2.0-UP/X (1.11.2026)
+@$VER: DCTelnet.guide 2.0-UP/X2 (22.12.2026)
 @node "MAIN" "DCTelnet Guide"
 @author "Shane, Zed and Bruno FREDERIC"
 @TOC "MAIN"
-                              @{b}DCTelnet v2.0-UP/X@{ub}
+                              @{b}DCTelnet v2.0-UP/X2@{ub}
      ______  ______ ____________________    __    ___________________
     /\\_____\\/\\_____\\\\_________\\______\\__\\  /\\_\\  /\\__\\______\\_________\\
    / /  ___ \\/  ___//___   ___/  ____/  / / /  \\/ /  /  ____/___   ___/
@@ -24,8 +24,8 @@
  @{"     Credits     " LINK CREDITS} Credits
  @{"     License     " LINK LICENSE} License
 
- 2.0-UP/X is an unofficial pre-release. The Terminal and Display menus, with
- the Renderer choice, are described in:
+ 2.0-UP/X2 is an unofficial pre-release. The Terminal and Display menus,
+ with the Renderer choice, are described in:
  @{"  Terminal and Display  " LINK TERMDISPLAY} The Terminal and Display menus
 @EndNode
 
@@ -74,6 +74,12 @@ Workbench@{ub}.
   a scrollback of its own with Shift+Page Up/Down and the mouse wheel,
   mouse reports and bracketed paste for programs on Unix hosts, and
   window titles set by the host
+
+- @{b}RIPscrip@{ub} graphics, and @{b}kitty@{ub} and @{b}sixel@{ub} pictures, in the
+  Built-in renderer
+
+- 256-colour text on 4 and 8-colour screens and in a Workbench window,
+  through the copper of the Amiga chipset
 
 - @{b}ANSI music@{ub} (as GW-BASIC PLAY and SyncTERM) and iCE Colours
 
@@ -176,7 +182,7 @@ Pressing the right mouse button you will see.
  @{"    Options   " LINK OPTIONS} Options menu.
  @{"   Settings   " LINK PREFS} Preferences menu options.
  @{"     Login    " LINK LOGIN} Login menu options.
- @{"Terminal/Display" LINK TERMDISPLAY} 2.0-UP/X Terminal and Display menus.
+ @{"Terminal/Display" LINK TERMDISPLAY} 2.0-UP/X2 Terminal and Display menus.
  @{"     ARexx    " LINK AREXX} Controlling DCTelnet from ARexx scripts.
 
   Click on the above for more help on a option which falls under that
@@ -308,6 +314,15 @@ You must also have begun a download request with the host site.
   Opens a window for which you manually enter the host name and port
 number of the site that you wish to connect to.  (ex. me.tel.com,23)
 
+  You can also write the address in these forms:
+
+     host:port         (ex. me.tel.com:23)
+     user@host         (ex. guest@me.tel.com)
+     user@host:port    (ex. guest@me.tel.com:23)
+
+  Without a port number, port 23 is used. The user name is used by Rlogin
+and by the login macro.
+
                              @{b}@{u} CONNECT THREAD @{ub}@{uu}
                               ~~~~~~~~~~~~~~
   Once you are connected to a host site, if you wish to connect to another
@@ -348,7 +363,8 @@ Opens a window with a list of the address that you have saved.
                 Settings...  - The settings for this site. There are
                                four groups: Screen (font and palette),
                                Terminal (renderer, XEM library, terminal
-                               type, raw connection, local echo),
+                               type, raw connection, local echo,
+                               RIPscrip with its fonts and screen mode),
                                Keyboard (BS/DEL swap, Return = CR+LF,
                                function keys) and Transfer (XPR library
                                and its options). Set a group to
@@ -897,7 +913,7 @@ Starting with v1.8, a compatible version of the library is included in the
 
                       @{b}@{u} Terminal and Display menus @{ub}@{uu}
 
-  DCTelnet 2.0-UP/X has a Terminal menu and a Display menu. The older
+  DCTelnet 2.0-UP/X2 has a Terminal menu and a Display menu. The older
 Options and Settings nodes describe the same items under their 1.x names.
 
 @{b}Terminal menu@{ub}
@@ -906,6 +922,10 @@ Options and Settings nodes describe the same items under their 1.x names.
   Raw Connection, Rlogin, SSH   Connection type (SSH needs ssh.library).
   Character Set            IBM PC (CP437), Amiga (ISO-8859-1) or UTF-8.
   Terminal Type            Automatic, BBS, Unix or PETSCII.
+  RIPscrip                 Auto, Off or On. See RIPscrip below.
+  RIPscrip Fonts           Stroke or Bitmap.
+  RIPscrip Screen Mode     Scale to fit current screen, or Screen Mode...
+                           to choose one.
   Bell                     Flash, Sound or Off.
   ANSI Music               Play ANSI music (GW-BASIC PLAY rules). Off by
                            default.
@@ -939,6 +959,41 @@ Options and Settings nodes describe the same items under their 1.x names.
     wins over Left-Amiga. The codes $0E and $8E switch the character set
     of the whole screen at once.
 
+  @{b}RIPscrip@{ub}
+    Graphics that some BBSes send in place of ANSI screens. DCTelnet
+    draws them with the Built-in renderer and changes to that renderer by
+    itself while they are shown.
+    Auto       Starts when the host asks for RIPscrip or sends a RIPscrip
+               line.
+    Off        RIPscrip lines are shown as plain text.
+    On         RIPscrip from the start of the session.
+
+    @{b}RIPscrip Fonts@{ub}
+    Stroke     Draws the Triplex, Small, Sans Serif and Gothic fonts with
+               lines, at the size the host asks for.
+    Bitmap     Draws every font with the 8x8 font.
+
+    @{b}RIPscrip Screen Mode@{ub}
+    Scale to fit current screen   Keeps the screen you have and scales the
+                                  drawing to it.
+    Screen Mode...                Opens a 16-colour screen in the mode you
+                                  choose, of 640x350 pixels or more.
+    Until you choose, an AGA Amiga with a Multiscan monitor driver gets
+    640x480, other PAL Amigas scale to the current screen and NTSC Amigas
+    get 640x400 interlaced. Your own screen and renderer come back when
+    RIPscrip or the session ends.
+
+    The EGA colours are exact on DCTelnet's own screens of 16 to 256
+    colours. Workbench windows, screens of 4 and 8 colours and true-colour
+    screens show the nearest colours.
+
+    Click on the buttons and fields with the mouse, or press their
+    hotkeys. Icons are looked for in the drawer of the host in the
+    Download Path, and then in the Icons drawer next to DCTelnet.
+
+    An Address Book entry can have its own RIPscrip settings, in the
+    Terminal group of its Settings...
+
 @{b}Display menu@{ub}
 
   Renderer            Built-in (experimental) (key 1), AmigaOS
@@ -949,6 +1004,9 @@ Options and Settings nodes describe the same items under their 1.x names.
   Fast Scroll (ibmcon.device), XEM Library path.., XEM Lib Options..
   Screen Mode.., Screen Font.., Screen Palette..
   Full-screen, Title Bar, Tool Bar, 132 Columns, LEDs, Snapshot Windows
+  Response Time       Shows in the top bar of the screen how many
+                      milliseconds passed between your key press and the
+                      answer of the host, and the number of bytes.
   Modern Icons        Tool bar of 20 pixel line symbols, grey on black
                       and white when selected, without panel or labels.
                       They brighten under the pointer while the terminal
@@ -956,8 +1014,8 @@ Options and Settings nodes describe the same items under their 1.x names.
                       tool bar. Off: the SCIcons or ToolBar icons.
 
   @{b}Built-in renderer@{ub}
-    - Uses 8x8 cells; the screen is at least 640 pixels wide and has 4
-      to 32 bit planes or bits of depth.
+    - Uses 8x8 cells; the screen is at least 640 pixels wide and 200
+      high, and has 4 colours or more (2 to 32 bits of depth).
     - Draws 256-colour and RGB text in its own colours on RTG and
       true-colour screens, and a solid cursor block.
     - Shows UTF-8 in the encoding of the font (IBM or Latin-1); box
@@ -972,12 +1030,73 @@ Options and Settings nodes describe the same items under their 1.x names.
     - Never draws over other windows on its screen.
     - Uses the Workbench pens for dialogs on its 16-colour screen.
 
+  @{b}Copper colours@{ub}
+    The Built-in renderer can show 256-colour and RGB text on screens with
+    few colours. The copper, a part of the Amiga chipset, changes the
+    colours from one text row to the next.
+    - Used on DCTelnet's own screens of 4 and 8 colours, and in a window on
+      a Workbench of up to 16 colours. On a Workbench of more colours it
+      only helps when the 16 ANSI colours cannot all get a pen.
+    - Needs Kickstart 3.0 and a screen of the Amiga chipset. It does not
+      work on a graphics card, nor in HAM, Extra Half-Brite and Super
+      High Res modes, nor in modes that leave the copper no time, such as
+      High Res with 16 colours on an Amiga without AGA.
+    - A text row has room for 4 extra colours (3 on DCTelnet's own
+      4-colour screens). A row that needs more shows the nearest ones.
+    - In a Workbench window the extra colours go off while the window is
+      moved, covered or behind another screen, and come back by themselves.
+
+  @{b}Pictures and files from the host@{ub}
+    - Pictures sent as kitty graphics or sixel are shown in the terminal.
+      They are not saved. Screens of 32 or more colours show them best. A
+      16-colour screen without free pens shows less exact colours, and
+      8-bit screens dither pictures of more than 255 colours.
+    - Files that a host sends with the iTerm2 file command are saved in the
+      Download Path, in a drawer with the name of the host. DCTelnet makes
+      the drawer. A file of the same name is replaced. Files of more than
+      4 MB are not saved, and nothing is saved while the Download Path is
+      empty.
+
 @EndNode
 
 @node HISTORY "DCTelnet, History"
 
                                  @{b}@{u} History @{ub}@{uu}
                                  ~~~~~~~~~
+
+---[ DCTelnet 2.0-UP/X2 (unofficial pre-release) ]-------------------------
+New Features:
+- RIPscrip graphics in the built-in renderer: drawings, fonts, icons, and
+  buttons, fields and hotkeys for the mouse and keyboard. Terminal >
+  RIPscrip is Auto, Off or On, with a choice of fonts (RIPscrip Fonts) and
+  of screen mode (RIPscrip Screen Mode). Each Address Book entry can have
+  its own choice. The EGA colours are exact on DCTelnet's own screens of
+  16 to 256 colours; other screens show the nearest ones.
+- Pictures sent by the host (kitty graphics and sixel) are shown in the
+  built-in renderer, and get better colours on screens of 32 or more
+  colours
+- Files that a host sends with the iTerm2 file command are saved in the
+  Download Path, in a drawer named after the host
+- 256-colour and RGB text on DCTelnet's own screens of 4 and 8 colours, and
+  in a window on a Workbench of up to 16 colours, through the copper. It
+  needs the Amiga chipset and Kickstart 3.0, and not every screen mode has
+  time for it. A text row has room for 3 or 4 extra colours.
+- The built-in renderer also starts on screens of 4 and 8 colours
+- The Connect requester takes user@host, host:port and user@host:port
+- In PETSCII sessions Send Username, Send Password, the login macro and
+  the ARexx commands SEND and SENDLN send the codes of a C64 keyboard
+- Display > Response Time shows how long the host took to answer a key
+
+Bug Fixes:
+- DCTelnet could hang when the network reported an error while it waited
+  for data
+- The main program has a 64 KB stack, so a large picture cannot overrun it
+- Long ANSI music tunes lost notes
+- The first Scrollback window could open with a wrong height
+- Cancelling the first-run screen mode requester now starts with the
+  default screen mode
+- Mouse clicks and movement did not reach BBS doors with the BBS and
+  PETSCII terminal types
 
 ---[ DCTelnet 2.0-UP/X (unofficial pre-release) ]--------------------------
 New Features:

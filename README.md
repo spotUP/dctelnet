@@ -1,10 +1,10 @@
 # DCTelnet
-[![2.0-UP/X release](https://img.shields.io/github/v/release/spotUP/dctelnet?include_prereleases&color=orange&label=unofficial%20pre-release)](https://github.com/spotUP/dctelnet/releases)
+[![2.0-UP/X2 release](https://img.shields.io/github/v/release/spotUP/dctelnet?include_prereleases&color=orange&label=unofficial%20pre-release)](https://github.com/spotUP/dctelnet/releases)
 ![AmigaOS 2.0+](https://img.shields.io/badge/AmigaOS-2.0+-blue)
 ![Motorola CPU 68000+](https://img.shields.io/badge/CPU-68000+-blue)
 
 
-> **This is DCTelnet 2.0-UP/X, a special unofficial release.**
+> **This is DCTelnet 2.0-UP/X2, a special unofficial release.**
 > It is built by spotUP from the work in progress for DCTelnet 2.0
 > (Bruno Frederic's `v2.0-dev` branch), with extra features and fixes on top.
 > It is not an official DCTelnet release and is not on Aminet.
@@ -13,7 +13,8 @@
 > [bruno-frederic/dctelnet](https://github.com/bruno-frederic/dctelnet/releases)
 > or [Aminet](https://aminet.net/package/comm/tcp/DCTelnet).
 > Please do not report problems found in this build to the official project.
-> See [New in 2.0-UP/X](#new-in-20-upx-unofficial-release) for what is different.
+> See [New in 2.0-UP/X2](#new-in-20-upx2-unofficial-release) and
+> [New in 2.0-UP/X](#new-in-20-upx-unofficial-release) for what is different.
 
 **DCTelnet** is a Telnet client for **Amiga** computers.
 It is **easy to use**, **lightweight**, and **reliable**.
@@ -64,6 +65,22 @@ or join the discussion on the [EAB forum thread](https://eab.abime.net/showthrea
 - **multiple simultaneous** Telnet connections
 - **No** MUI, ClassAct or ReAction required
 - **No** `telser.device` required
+
+### New in 2.0-UP/X2 (unofficial release)
+
+- **RIPscrip** graphics in the built-in renderer, with fonts, icons, mouse
+  buttons and hotkeys (Terminal > RIPscrip), also per Address Book entry
+- **Kitty and sixel pictures** in the built-in renderer; files that a host sends
+  with the iTerm2 file command are saved in the Download Path
+- **256-colour and RGB text on 4 and 8-colour screens** and in a window on a
+  Workbench of up to 16 colours, through the copper (Amiga chipset and
+  Kickstart 3.0; 3 or 4 extra colours in each text row)
+- The **Connect** requester takes `user@host`, `host:port` and `user@host:port`
+- In PETSCII sessions Send Username, Send Password, the login macro and ARexx
+  send the codes of a C64 keyboard
+- **Response Time** (Display menu) shows how long the host took to answer a key
+- Fixes: a hang on network errors, the mouse in BBS doors, lost notes in long
+  ANSI music tunes
 
 ### New in 2.0-UP/X (unofficial release)
 
@@ -227,10 +244,11 @@ The required third-party source code dependencies are also included:
 
 - **DCTelnet** was originally written by **Zed**.
 - new 68000-compatible build by **Bruno FREDERIC**
-- 2.0-UP/X additions by [**spotUP**](https://github.com/spotUP):
+- 2.0-UP/X and 2.0-UP/X2 additions by [**spotUP**](https://github.com/spotUP):
   - the built-in terminal renderer (ANSI, VT, xterm, UTF-8, 256 and 24-bit
     colours, 132 columns, scrollback, mouse reports, bracketed paste), built on
     the vtcon engine from [UP-Term](https://github.com/spotUP/UP-Term)
+  - RIPscrip, kitty and sixel pictures, and copper colours
   - PETSCII Mode for Commodore 64 BBSes, with the Petscii and PetsciiLower fonts
   - SSH-2 connections and ssh.library for every CPU (68000 to 68060), and Rlogin
   - ANSI music and the bell options
