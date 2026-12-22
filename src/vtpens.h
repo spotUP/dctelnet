@@ -62,6 +62,10 @@ UBYTE Vt_NearestPen(const UWORD *shown, WORD n, UWORD rgb12, WORD not);
 void Vt_RowPens(const UWORD *shown, WORD n, const UWORD rgb12[256], UBYTE cache[256],
                 UBYTE f, UBYTE b, UBYTE *fgPen, UBYTE *bgPen);
 
+/* Do the n pens of a row still show the colours in known? If not, known gets
+ * what they show now. While they do, Vt_RowPens' cache serves the next row. */
+BOOL Vt_SameShown(const UWORD *shown, WORD n, UWORD *known);
+
 /* Does a screen get obtained pens for the 256 colours and direct colours?
  * Yes when its palette is larger than the 16 ANSI pens: more than 4 planes
  * (32, 64, 128 or 256 colour screens, RTG true/high colour), graphics.library

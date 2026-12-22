@@ -168,8 +168,20 @@ static void test_a_row_keeps_the_pens_of_its_colours(void)
     assert(two.n == 2 && two.col[0] == 10 && two.col[1] == 9);
 }
 
+static void test_a_row_with_the_same_colours_keeps_the_pens_found(void)
+{
+    static const UWORD row[4] = { 0x000, 0xAAA, 0xF00, 0x00F }, next[4] = { 0x000, 0xAAA, 0xF00, 0x0F0 };
+    UWORD known[4] = { 0xFFFF, 0, 0, 0 };
+
+    assert(!Vt_SameShown(row, 4, known));       /* nothing known yet */
+    assert(Vt_SameShown(row, 4, known));
+    assert(!Vt_SameShown(next, 4, known));      /* one pen shows another colour */
+    assert(Vt_SameShown(next, 4, known) && !Vt_SameShown(row, 4, known));
+}
+
 int main(void)
 {
+    test_a_row_with_the_same_colours_keeps_the_pens_found();
     test_a_row_keeps_the_pens_of_its_colours();
     test_ibmcon_cells_for_the_copper();
     test_a_row_of_256_colours_on_4_pens();

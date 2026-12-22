@@ -23,6 +23,9 @@ static WORD  ibmconCols, ibmconRows;
 static WORD  ibmconCurX, ibmconCurY;    // its cursor, from 0
 static WORD  ibmconSkipX, ibmconSkipY = -1;     // the cell left out under the cursor (-1: none)
 static BOOL  ibmconIce;
+static UBYTE ibmconPair[256][2];        // Vt_RowPens() for text colour << 4 | background, where ibmconPairOk
+static UBYTE ibmconPairOk[256];
+static ULONG ibmconPairAge;             // vtRowPenAge they were found at
 
 static void TerminalGrid(UWORD *cols, UWORD *rows);
 static void SelectionHide(void);
@@ -60,53 +63,82 @@ static void IbmconCopperRow(WORD y, const UBYTE *cells, WORD n, BOOL whole, WORD
 {
     char text[SCREENFONT_MAX_COLS];
     struct RastPort rp = *win->RPort;
-    WORD xs = rp.Font->tf_XSize, x, start = 0, run = 0;
+    WORD xs = rp.Font->tf_XSize, base = y * rp.Font->tf_YSize + rp.Font->tf_Baseline;
+    WORD cursor = y == ibmconCurY ? ibmconCurX : -1, x, start = 0, run = 0;
+    const UBYTE *cell = cells;
+    ULONG look = 0xFF000000UL, now;     // the colours and flags of the cell before; none yet
     UBYTE f = 0, b = 0, s = 0, f0 = 0, b0 = 0, s0 = 0;
-    BOOL ours = FALSE, other = FALSE;   // DCTelnet's to draw; in other pens than ibmcon's
+    BOOL ours = FALSE, other = FALSE;   // DCTelnet's to draw; to draw in any case
+    BOOL draw;
 
     VtRowColoursBegin(y, ibmconPens[0]);
+    if (vtRowN && ibmconPairAge != vtRowPenAge)
+    {
+        memset(ibmconPairOk, 0, sizeof(ibmconPairOk));
+        ibmconPairAge = vtRowPenAge;
+    }
 
     rp.Mask = 0xFF;
     SetDrMd(&rp, JAM2);
-    for (x = 0; x <= n; x++)
+    for (x = 0; x <= n; x++, cell += 4)
     {
-        const UBYTE *cell = cells + x * 4;
-        BOOL draw;
-
-        // a cell with its neighbour's colours and flags has its pens too
-        if (x < n && (!x || cell[1] != cell[-3] || cell[2] != cell[-2] || cell[3] != cell[-1]))
+        draw = FALSE;
+        if (x < n)
         {
-            UBYTE fg, bg;
-
-            ours = Vt_ConsoleCell(cell, ibmconIce, &fg, &bg);
-            if (ours && vtRowN)
-                Vt_RowPens(vtRowShown, vtRowN, vtCopperRgb, vtRowPen, vtCanon[fg], vtCanon[bg], &f, &b);
-            else if (ours)
+            // a cell with its neighbour's colours and flags has its pens too. One
+            // compare for the three bytes: the cells start at an even address.
+            now = *(const ULONG *)cell & 0x00FFFFFFUL;
+            if (now != look)
             {
-                WORD pen = ca_pen(vtCopper, y, vtCanon[fg]);
+                UBYTE fg, bg;
 
-                f = pen >= 0 ? (UBYTE)pen : ibmconPens[fg];
-                pen = ca_pen(vtCopper, y, vtCanon[bg]);
-                b = pen >= 0 ? (UBYTE)pen : ibmconPens[bg];
+                look = now;
+                ours = Vt_ConsoleCell(cell, ibmconIce, &fg, &bg);
+                if (ours && vtRowN)
+                {
+                    UBYTE *pair = ibmconPair[fg << 4 | bg];
+
+                    // two colours on one pen are searched again at every call
+                    if (!ibmconPairOk[fg << 4 | bg])
+                    {
+                        Vt_RowPens(vtRowShown, vtRowN, vtCopperRgb, vtRowPen, vtCanon[fg], vtCanon[bg],
+                                   &pair[0], &pair[1]);
+                        ibmconPairOk[fg << 4 | bg] = 1;
+                    }
+                    f = pair[0];
+                    b = pair[1];
+                }
+                else if (ours)
+                {
+                    WORD pen = ca_pen(vtCopper, y, vtCanon[fg]);
+
+                    f = pen >= 0 ? (UBYTE)pen : ibmconPens[fg];
+                    pen = ca_pen(vtCopper, y, vtCanon[bg]);
+                    b = pen >= 0 ? (UBYTE)pen : ibmconPens[bg];
+                }
+                s = cell[3] & IBMCON_STYLES;
+                other = ours && (whole || f != ibmconPens[fg] || b != ibmconPens[bg]);
             }
-            s = cell[3] & IBMCON_STYLES;
-            other = ours && (f != ibmconPens[fg] || b != ibmconPens[bg]);
-        }
-        draw = x < n && ours && (whole || other || x == force);
-        if (x < n && ours && y == ibmconCurY && x == ibmconCurX)
-        {
-            // shortcut: also when the BBS hid the cursor, which ibmcon does not
-            // tell; the cell is drawn when the cursor leaves. Needs a mode bit.
-            ibmconSkipX = x;
-            ibmconSkipY = y;
-            draw = FALSE;
+            draw = other || (ours && x == force);
+            if (ours && x == cursor)
+            {
+                // shortcut: also when the BBS hid the cursor, which ibmcon does not
+                // tell; the cell is drawn when the cursor leaves. Needs a mode bit.
+                ibmconSkipX = x;
+                ibmconSkipY = y;
+                draw = FALSE;
+            }
         }
         if (run && (!draw || f != f0 || b != b0 || s != s0))
         {
-            SetAPen(&rp, f0);
-            SetBPen(&rp, b0);
-            SetSoftStyle(&rp, s0, IBMCON_STYLES);
-            Move(&rp, start * xs, y * rp.Font->tf_YSize + rp.Font->tf_Baseline);
+            // the RastPort is this row's own: what it has already needs no call
+            if (rp.FgPen != f0)
+                SetAPen(&rp, f0);
+            if (rp.BgPen != b0)
+                SetBPen(&rp, b0);
+            if ((rp.AlgoStyle & IBMCON_STYLES) != s0)
+                SetSoftStyle(&rp, s0, IBMCON_STYLES);
+            Move(&rp, start * xs, base);
             Text(&rp, text + start, run);
             run = 0;
         }

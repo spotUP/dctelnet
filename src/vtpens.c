@@ -249,6 +249,20 @@ void Vt_RowPens(const UWORD *shown, WORD n, const UWORD rgb12[256], UBYTE cache[
         *fgPen = Vt_NearestPen(shown, n, rgb12[f], *bgPen);
 }
 
+BOOL Vt_SameShown(const UWORD *shown, WORD n, UWORD *known)
+{
+    BOOL same = TRUE;
+    WORD i;
+
+    for (i = 0; i < n; i++)
+        if (known[i] != shown[i])
+        {
+            known[i] = shown[i];
+            same = FALSE;
+        }
+    return same;
+}
+
 #ifndef HAM_KEY
 #define HAM_KEY 0x00000800UL
 #endif

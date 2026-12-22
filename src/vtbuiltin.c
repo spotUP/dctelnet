@@ -106,6 +106,9 @@ static BOOL vtCopperStale;          /* the palette changed: every row again */
 static WORD vtRowN;                 /* the screen's pens, 0: more than 16 */
 static UWORD vtRowShown[32];        /* what they show on the row being drawn */
 static UBYTE vtRowPen[256];         /* the row's pen per colour, 0xFF: not known */
+static UWORD vtRowPenFor[16] = { 0xFFFF };  /* what the pens showed when vtRowPen was found; 0xFFFF: nothing */
+static WORD  vtRowPenN;             /* the number of pens vtRowPen was found among */
+static ULONG vtRowPenAge;           /* counts how often vtRowPen started empty */
 #define VT_PEN_SLOT 240             /* vtRowN: slots 240-255 are pens 0-15 */
 
 /* pen itself, or its stand-in while the copper reloads it. */
@@ -129,6 +132,7 @@ static void VtCopperPalette(const UWORD ansi[16])
         for (vtExact[i] = 0, pen = 0; pen < vtRowN && !vtExact[i]; pen++)
             vtExact[i] = (UBYTE)(ca_shows(vtCopper, pen, vtCopperRgb[i]) != 0);
     vtExact[0] = 1;     /* the paper: the same pen as the window's margins */
+    vtRowPenFor[0] = 0xFFFF;    /* other colours to find pens for */
     vtCopperStale = TRUE;
 }
 
@@ -136,8 +140,14 @@ static void VtCopperPalette(const UWORD ansi[16])
 static void VtRowColoursBegin(WORD y, UBYTE paper)
 {
     ca_shown(vtCopper, y, vtRowShown);
+    /* a row that shows the colours of the one before keeps the pens found there:
+     * a search per colour and row costs a 68000 about half a millisecond */
+    if (Vt_SameShown(vtRowShown, vtRowN, vtRowPenFor) && vtRowN && vtRowN == vtRowPenN && vtRowPen[0] == paper)
+        return;
+    vtRowPenN = vtRowN;
     memset(vtRowPen, 0xFF, sizeof(vtRowPen));
     vtRowPen[0] = paper;
+    vtRowPenAge++;
 }
 
 /* The ANSI colours a stock pen shows, which need no copper pen (ca_assign). */
