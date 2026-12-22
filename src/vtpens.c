@@ -185,18 +185,30 @@ BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, UBYTE *fg, UBYTE *bg)
 void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
                      UWORD cnt[16])
 {
-    UBYTE fg, bg;
+    UWORD *text = cnt, *paper = cnt;    /* the counters of the cell's colours */
+    UBYTE fg, bg, a1 = 0, a2 = 0, a3 = 0;
+    BOOL ours = FALSE;
     WORD i;
 
     for (i = 0; i < 16; i++)
         cnt[i] = 0;
-    for (; n > 0; n--, cells += 4)
+    for (i = 0; i < n; i++, cells += 4)
     {
-        if (!Vt_ConsoleCell(cells, ice, &fg, &bg))
+        /* a cell with its neighbour's colours and flags counts for the same two */
+        if (!i || cells[1] != a1 || cells[2] != a2 || cells[3] != a3)
+        {
+            a1 = cells[1];
+            a2 = cells[2];
+            a3 = cells[3];
+            ours = Vt_ConsoleCell(cells, ice, &fg, &bg);
+            text = &cnt[canon[fg]];
+            paper = &cnt[canon[bg]];
+        }
+        if (!ours)
             continue;
-        cnt[canon[bg]] += 2;
-        if (cells[0] != ' ' || (cells[3] & CONSOLE_UNDERLINE))
-            cnt[canon[fg]]++;
+        *paper += 2;
+        if (cells[0] != ' ' || (a3 & CONSOLE_UNDERLINE))
+            ++*text;
     }
 }
 
