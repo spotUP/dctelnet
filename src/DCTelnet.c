@@ -2465,6 +2465,32 @@ LONG GetElapsedEClockMillis(struct EClockVal* startTime, struct EClockVal* endTi
     return (LONG)elapsedMS;
 }
 
+// Response Time on the title bar of DCTelnet's own screen, left of the LEDs. A
+// Workbench title bar is another program's. len < 0 only clears the place.
+static void DrawResponseTime(LONG elapsed, LONG len)
+{
+    struct RastPort *rp;
+    WORD x, width;
+
+    if (!scr || !drawInfo || STATE_IS(APP_ICONIFIED)
+        || !STATE_ARE_ALL(APP_FULLSCREEN | APP_TITLE_BAR_ENABLED))
+        return;
+    rp = &scr->RastPort;
+    width = TextLength(rp, "00000ms 0000b", 13);
+    x = scr->Width - 90 - width;
+    if (x < 0)
+        return;
+    SetAPen(rp, drawInfo->dri_Pens[BARBLOCKPEN]);
+    RectFill(rp, x, 1, x + width - 1, scr->BarHeight - 1);
+    if (len < 0)
+        return;
+    SetAPen(rp, drawInfo->dri_Pens[BARDETAILPEN]);
+    SetBPen(rp, drawInfo->dri_Pens[BARBLOCKPEN]);
+    SetDrMd(rp, JAM2);
+    Move(rp, x, 1 + rp->TxBaseline);
+    TextFmt(rp, "%5ldms %4ldb", elapsed, len);
+}
+
 static void Receive(void)
 {
     static UBYTE outBuffer[sizeof(recvBuffer)];
@@ -2677,8 +2703,7 @@ static void Receive(void)
     ULONG freq = ReadEClock(&responseEndTime);
 
     LONG elapsed = GetElapsedEClockMillis(&responseStartTime, &responseEndTime, freq);
-    Move(&(scr->RastPort), 510, 7);
-    TextFmt(&(scr->RastPort), "%5ldms %4ldb", elapsed, len);
+    DrawResponseTime(elapsed, len);
     if (STATE_IS(APP_RESPONSE_TIME_STDOUT))
         Printf("\"responseTimeMS\": %ld, \"payloadBytes\": %ld\n", elapsed, len);
 
@@ -2868,7 +2893,7 @@ static LONG SpeedTest(void)
     freq = ReadEClock(&responseEndTime);
 
     elapsedMS = GetElapsedEClockMillis(&responseStartTime, &responseEndTime, freq);
-    LocalFmt("›0m›255B\r\nDuration: %ld milliseconds", elapsedMS);
+    LocalFmt("›0m›255B\r\nDuration: %ld milliseconds\r\n", elapsedMS);
 
     // Reset response time measurement:
     responseStartTime.ev_lo = 0; responseStartTime.ev_hi = 0;
@@ -3085,6 +3110,10 @@ int main(int argc, char *argv[])
             returnCode = RETURN_OK;
             goto clean_exit;
         }
+        else if (stricmp(argv[1], "--replay") == 0)
+        {
+            // its file name is read below
+        }
         else if (argv[1][0] == '-' || argv[1][0] == '/')
         {
             PutStr("Unknown option.\n");
@@ -3269,7 +3298,7 @@ int main(int argc, char *argv[])
             STRPTR s = (argc == 3) ? argv[2] : "from Prefs";
             Printf("\"renderer\": \"%s\", \"renderTimeMS\": %ld", s, elapsedMS);
 
-            SavePrefs();
+            if (argc < 3) SavePrefs();      // a renderer given for the test is not the user's choice
 
             returnCode = RETURN_OK;
 
@@ -3511,7 +3540,7 @@ int main(int argc, char *argv[])
         }
     } /* -- end of main loop -- */
 
-    SavePrefs();
+    if (!replayPath[0]) SavePrefs();        // --replay forced the built-in renderer
 
     STATE_UNSET(APP_TITLE_BAR_ENABLED);
 
@@ -3528,7 +3557,7 @@ clean_exit:
     Shadow_Close();                 // so does the console renderers' shadow screen
 
     ClearScrollBack();
-    FreeMem(scrollbackList, sizeof(struct List));
+    if (scrollbackList) FreeMem(scrollbackList, sizeof(struct List));
 
     if (SocketBase)    CloseLibrary(SocketBase);
     if (IconBase)      CloseLibrary(IconBase);
@@ -5013,6 +5042,7 @@ static void GetWindowMsg(struct Window *wwin)
 
                     case MENU_RESPONSE_TIME:
                         UpdatePrefsFromMenu(item, APP_RESPONSE_TIME_VISIBLE);
+                        if (!(item->Flags & CHECKED)) DrawResponseTime(0, -1);
                         // Reset response time measurement:
                         responseStartTime.ev_lo = 0; responseStartTime.ev_hi = 0;
                         break;

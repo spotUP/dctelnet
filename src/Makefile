@@ -347,8 +347,11 @@ $(INSTALLDIR):
 	@echo "------------- mkdir $@ --------------------"
 	$(MKDIR) $@
 
+$(INSTALLDIR)/Libs $(INSTALLDIR)/Devs: | $(INSTALLDIR)
+	$(MKDIR) $@
+
 # Slow; for regular development on DCTelnet, "make DEBUG=yes docker-debug ibmcon install" is much faster.
-install: $(TARGET_EXE) ibmcon sshlib | $(INSTALLDIR)
+install: $(TARGET_EXE) ibmcon sshlib | $(INSTALLDIR)/Libs $(INSTALLDIR)/Devs
 	@echo "------------- $@ $^ --------------------"
 	$(CP) $(TARGET_EXE) $(INSTALLDIR)/$(TARGET)
 	$(CP) sshlib/build/68000/ssh.library  $(INSTALLDIR)/Libs/ssh.library

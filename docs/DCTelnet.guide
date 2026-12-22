@@ -927,7 +927,7 @@ Options and Settings nodes describe the same items under their 1.x names.
   RIPscrip Screen Mode     Scale to fit current screen, or Screen Mode...
                            to choose one.
   Bell                     Flash, Sound or Off.
-  ANSI Music               Play ANSI music (GW-BASIC PLAY rules). Off by
+  ANSI Music               Play ANSI music (GW-BASIC PLAY rules). On by
                            default.
   iCE Colours              On (default): the blink attribute makes the
                            background bright. Off: blink is ignored and
@@ -1007,6 +1007,7 @@ Options and Settings nodes describe the same items under their 1.x names.
   Response Time       Shows in the top bar of the screen how many
                       milliseconds passed between your key press and the
                       answer of the host, and the number of bytes.
+                      Needs Full-screen and Title Bar.
   Modern Icons        Tool bar of 20 pixel line symbols, grey on black
                       and white when selected, without panel or labels.
                       They brighten under the pointer while the terminal
