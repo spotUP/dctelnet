@@ -3041,6 +3041,7 @@ static void test_rip_h3_the_ripscrip_preference_reaches_the_engine(void)
     VtApplyRip();
     assert(vt_rip_commands(vtTerm) == 0);               /* the adapter is gone: the next RIP line stays text */
     images = vt_images(vtTerm);
+    assert(images == 0);                                /* and the picture with it, not only the parsing */
     vt_put(ripLine);
     assert(vt_images(vtTerm) == images);
 }
