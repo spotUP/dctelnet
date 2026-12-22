@@ -5781,7 +5781,7 @@ static void OpenCopperColours(const UWORD colours[16])
     TimerArm();
 }
 
-// Can the renderer show the copper's colours? ibmcon from 1.13 (ibmcopper.c).
+// Can the renderer show the copper's colours? ibmcon from 1.13 on a 68020 or better (ibmcopper.c).
 static BOOL RendererHasCopper(void)
 {
     return STATE_IS(APP_RENDERER_BUILTIN) || (STATE_IS(APP_RENDERER_IBMCON_DEVICE) && ibmconDamage);
@@ -5951,7 +5951,9 @@ static BOOL OpenConsoleDevice(void)
     if(b == RETURN_OK)
     {
         isConDeviceOpened = TRUE;
-        ibmconDamage = STATE_IS(APP_RENDERER_IBMCON_DEVICE) && IbmconDamage();
+        // Not on a 68000: a menu move that scrolls would take half as long again.
+        ibmconDamage = STATE_IS(APP_RENDERER_IBMCON_DEVICE) && (SysBase->AttnFlags & AFF_68020)
+                    && IbmconDamage();
 
         // ibmcon on the Workbench: the ANSI colours take 16 shared pens of exactly
         // their colours from its palette (V39); they go back in CloseConsoleDevice().
