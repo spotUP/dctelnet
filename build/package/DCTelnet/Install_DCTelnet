@@ -1,4 +1,4 @@
-; $VER: DCTelnet Installscript 2.0-UP/X2 (25.12.2026)
+; $VER: DCTelnet Installscript 2.0-UP/X2 (26.12.2026)
 
 (SET @app-name "DCTelnet")
 (SET @default-dest "SYS:")
