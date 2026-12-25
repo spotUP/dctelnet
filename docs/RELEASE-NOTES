@@ -1,4 +1,4 @@
-DCTelnet 2.0-UP/X2 (unofficial pre-release, 22.12.2026)
+DCTelnet 2.0-UP/X2 (unofficial pre-release, 25.12.2026)
 
 An unofficial update of DCTelnet, the Telnet and BBS client for the Amiga,
 based on DCTelnet 2.0-dev by Bruno Frederic. It is not an official release
@@ -15,6 +15,7 @@ Highlights
   in a window on a Workbench of up to 16 colours. This uses the copper: it
   needs the Amiga chipset and Kickstart 3.0, and a text row has room for 3
   or 4 extra colours.
+- ibmcon.device also shows the copper colours, on a 68020 or better.
 - The Connect requester takes user@host, host:port and user@host:port.
 - In PETSCII sessions Send Username, Send Password, the login macro and
   ARexx send the codes of a C64 keyboard.

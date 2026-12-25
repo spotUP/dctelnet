@@ -1,6 +1,6 @@
 # Changelog
 
-## DCTelnet 2.0-UP/X2 (unofficial pre-release, 22.12.2026)
+## DCTelnet 2.0-UP/X2 (unofficial pre-release, 25.12.2026)
 
 Based on DCTelnet 2.0 by Bruno Frederic.
 
@@ -9,6 +9,7 @@ Based on DCTelnet 2.0 by Bruno Frederic.
 - Pictures sent by the host (kitty graphics and sixel) are shown in the built-in renderer, and get better colours on screens of 32 or more colours
 - Files that a host sends with the iTerm2 file command are saved in the Download Path, in a drawer named after the host
 - 256-colour and RGB text on DCTelnet's own screens of 4 and 8 colours, and in a window on a Workbench of up to 16 colours, through the copper. It needs the Amiga chipset and Kickstart 3.0, and not every screen mode has time for it. A text row has room for 3 or 4 extra colours.
+- ibmcon.device also shows the copper colours, on a 68020 or better. A 68000 keeps the nearest pens.
 - The built-in renderer also starts on screens of 4 and 8 colours
 - The Connect requester takes user@host, host:port and user@host:port
 - In PETSCII sessions Send Username, Send Password, the login macro and the ARexx commands SEND and SENDLN send the codes of a C64 keyboard
