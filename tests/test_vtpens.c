@@ -125,8 +125,65 @@ static void test_a_row_of_256_colours_on_4_pens(void)
     assert(Vt_NearestPen(shown, 4, 0xF00, 2) != 2);
 }
 
+static void test_ibmcon_cells_for_the_copper(void)
+{
+    static const UBYTE cells[] = {
+        'a', 12, 1, 0,          /* text 1, background 2 */
+        ' ', 12, 1, 0,          /* a space shows no text */
+        ' ', 12, 1, 0x01,       /* unless it is underlined */
+        'b', 12, 1, 0x20,       /* reverse */
+        'c', 3, 5, 0x40,        /* blinks: ibmcon draws it */
+        'd', 9, 0, 0            /* colour 9 looks like 4 here */
+    };
+    UBYTE canon[256], fg, bg;
+    UWORD cnt[16];
+    int i;
+
+    for (i = 0; i < 256; i++)
+        canon[i] = (UBYTE)i;
+    canon[9] = 4;
+    Vt_ConsoleCount(cells, 6, FALSE, canon, cnt);
+    assert(cnt[12] == 1 + 0 + 1 + 2 && cnt[1] == 2 + 2 + 2 + 1);
+    assert(cnt[3] == 0 && cnt[5] == 0 && cnt[4] == 1 && cnt[9] == 0 && cnt[0] == 2);
+    Vt_ConsoleCount(cells, 6, TRUE, canon, cnt);
+    assert(cnt[3] == 1 && cnt[5] == 2);
+
+    assert(Vt_ConsoleCell(cells + 12, FALSE, &fg, &bg) && fg == 1 && bg == 12);
+    assert(!Vt_ConsoleCell(cells + 16, FALSE, &fg, &bg));
+    assert(Vt_ConsoleCell(cells + 16, TRUE, &fg, &bg) && fg == 3 && bg == 5);
+}
+
+static void test_a_row_keeps_the_pens_of_its_colours(void)
+{
+    static const UBYTE pens[4] = { 4, 5, 6, 7 };
+    static const WORD swapped[4] = { 5, 4, 6, -1 }, gone[2] = { 7, 4 }, none[4] = { -1, -1, -1, -1 };
+    struct CaRow row = { 4, { 1, 2, 3, 12 } };
+    struct CaRow two = { 2, { 9, 10 } };
+
+    Vt_KeepCopperPens(&row, none, pens);        /* a new row: by rank */
+    assert(row.n == 4 && row.col[0] == 1 && row.col[1] == 2 && row.col[2] == 3 && row.col[3] == 12);
+    Vt_KeepCopperPens(&row, swapped, pens);     /* only 12 is new */
+    assert(row.n == 4 && row.col[0] == 2 && row.col[1] == 1 && row.col[2] == 3 && row.col[3] == 12);
+    Vt_KeepCopperPens(&two, gone, pens);        /* pen 7 is past the two colours */
+    assert(two.n == 2 && two.col[0] == 10 && two.col[1] == 9);
+}
+
+static void test_a_row_with_the_same_colours_keeps_the_pens_found(void)
+{
+    static const UWORD row[4] = { 0x000, 0xAAA, 0xF00, 0x00F }, next[4] = { 0x000, 0xAAA, 0xF00, 0x0F0 };
+    UWORD known[4] = { 0xFFFF, 0, 0, 0 };
+
+    assert(!Vt_SameShown(row, 4, known));       /* nothing known yet */
+    assert(Vt_SameShown(row, 4, known));
+    assert(!Vt_SameShown(next, 4, known));      /* one pen shows another colour */
+    assert(Vt_SameShown(next, 4, known) && !Vt_SameShown(row, 4, known));
+}
+
 int main(void)
 {
+    test_a_row_with_the_same_colours_keeps_the_pens_found();
+    test_a_row_keeps_the_pens_of_its_colours();
+    test_ibmcon_cells_for_the_copper();
     test_a_row_of_256_colours_on_4_pens();
     test_count_pens_for_the_copper();
     test_xterm_table_matches_the_engine();
