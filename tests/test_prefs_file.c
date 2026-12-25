@@ -250,6 +250,7 @@ static void test_a_first_run_has_ansi_music_on(void)
     Prefs_ApplyFirstRun(&p, APP_RENDERER_BUILTIN);
     assert(p.AnsiMusic != 0);
     assert(p.State == Prefs_FirstRunState(APP_RENDERER_BUILTIN));
+    assert(p.State & APP_TITLE_BAR_ENABLED);                /* upstream 2.0: title bar on by default */
 }
 
 /* PETSCII Mode used to be State bit 15; it is now Terminal Type PETSCII.

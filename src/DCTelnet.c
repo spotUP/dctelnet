@@ -2907,7 +2907,7 @@ static LONG SpeedTest(void)
         else
         {
             // Round to the nearest integer using integer arithmetic.
-            LONG lines_per_second = (2000000 + (elapsedMS >> 1)) / elapsedMS;
+            LONG lines_per_second = (200000 + (elapsedMS >> 1)) / elapsedMS;
 
             STRPTR rating;
 
@@ -4013,7 +4013,7 @@ static void Information(void)
                 nBytesReceived);
     }
     else
-        SimpleReq("Not isConnected");
+        SimpleReq("You better connect first.");
 }
 
 
@@ -4959,7 +4959,6 @@ static void GetWindowMsg(struct Window *wwin)
                                 register long r;
                                 strlcpy(buf, prefs.UploadPath, sizeof(buf));
                                 AddPart(buf, fbuf, sizeof(buf));
-                                SimpleReq(buf);
                                 fileHandle = Open(buf, MODE_OLDFILE);
                                 if(fileHandle)
                                 {
