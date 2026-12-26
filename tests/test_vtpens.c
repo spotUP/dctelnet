@@ -214,8 +214,8 @@ static void test_a_row_keeps_the_pens_of_its_colours(void)
 {
     static const UBYTE pens[4] = { 4, 5, 6, 7 };
     static const WORD swapped[4] = { 5, 4, 6, -1 }, gone[2] = { 7, 4 }, none[4] = { -1, -1, -1, -1 };
-    struct CaRow row = { 4, { 1, 2, 3, 12 } };
-    struct CaRow two = { 2, { 9, 10 } };
+    struct CaRow row = { 4, { 1, 2, 3, 12 }, 0 };
+    struct CaRow two = { 2, { 9, 10 }, 0 };
 
     Vt_KeepCopperPens(&row, none, pens);        /* a new row: by rank */
     assert(row.n == 4 && row.col[0] == 1 && row.col[1] == 2 && row.col[2] == 3 && row.col[3] == 12);
