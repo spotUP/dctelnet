@@ -6,7 +6,7 @@
 #define STR_(x) #x
 #define STR(x) STR_(x)
 
-#define DCTELNET_VERSION "2.0-UP/X"
+#define DCTELNET_VERSION "2.0-UP/X2"
 const char __ver[] = "$VER: DCTelnet " DCTELNET_VERSION " (" STR(AMIGADATE) ")";
 
 #ifndef BUILD_HASH
@@ -87,6 +87,7 @@ extern struct Library *CyberGfxBase;
     #pragma popwarn
 #endif
 #include "mainstack.h"
+#include <assert.h>
 #include "DCTelnet.h"
 #include "vtpersonality.h"
 #include "guis.h"
@@ -229,6 +230,7 @@ static struct NewMenu mainMenuDesc[] =
     {    NM_ITEM, "Modern Icons",                    0 , HIGHCOMP|CHECKIT|MENUTOGGLE, 0, (APTR)MENU_MODERN_ICONS},
     {    NM_ITEM, "132 Columns",                     0 , HIGHCOMP|CHECKIT|MENUTOGGLE, 0, (APTR)MENU_132_COLUMNS},
     {    NM_ITEM, "LEDs",                           "I", HIGHCOMP|CHECKIT|MENUTOGGLE, 0, (APTR)MENU_LEDS},
+    {    NM_ITEM, "Response Time",                   0 , HIGHCOMP|CHECKIT|MENUTOGGLE, 0, (APTR)MENU_RESPONSE_TIME},
     {    NM_ITEM, "Snapshot Windows",               "$",             0,               0, (APTR)MENU_SNAPSHOT_WINDOWS},
 
     { NM_TITLE, "Login",  0, 0, 0, (APTR)MENU_LOGIN},
@@ -395,6 +397,7 @@ static long indexInScrollBuffer;
 long tcpSocket, nBytesReceived;
 static ULONG conectionTime;
 static long nBytesSent;
+static struct EClockVal responseStartTime, responseEndTime;
 void *visualInfos;
 char username[42], password[42];
 // TCP Receive buffer, used in Receive(), xpr_sflush(). Cauntion: these functs destroy the content
@@ -438,6 +441,7 @@ static void VtRipColoursLost(void);
 static BOOL TerminalIsTrueColour(void);
 static BOOL VtReopenPending(void);         // below RequestDisplayReopen
 #include "vtbuiltin.c"
+#include "ibmcopper.c"
 
 static void ObtainWorkbenchPens(void);
 static void OpenOwnCopper(void);
@@ -525,6 +529,7 @@ static void ConWrite(char *data, long len)
             writeConsoleReq->io_Length = len;
             writeConsoleReq->io_Command = CMD_WRITE;
             DoIO((struct IORequest *)writeConsoleReq); // DoIO() is a synchronous function
+            IbmconCopperUpdate();
             return;
         }
         else // APP_RENDERER_XEM_LIB:
@@ -620,8 +625,6 @@ long TCPSend(const UBYTE *buf, long len)
     return len;
 }
 
-#define IBMCMD_GETCURSOR 0x7FE1         // ibmcon.device 1.9: io_Actual = row<<16 | column
-
 // Answer a BBS's Device Status Report request (upstream #11: Absinthe and
 // 20 For Beers stalled waiting for it). CSI 5 n: "OK". CSI 6 n: where the
 // cursor is, asked from ibmcon 1.9; an older ibmcon and console.device
@@ -653,10 +656,6 @@ static void AnswerDsr(int kind)
     if (n)
         TCPSend(answer, (long)n);
 }
-
-#define IBMCMD_GETMODES 0x7FE2          // ibmcon.device 1.10: io_Actual = mode word
-#define IBMCMD_READTEXT 0x7FE3          // ibmcon.device 1.11: row io_Offset, 4 bytes a cell
-#define IBMCON_MODE_CURSOR_KEYS 0x08    //   bit 3: cursor key mode (CSI ?1h, DECCKM)
 
 // TRUE when the host asked for cursor key mode (CSI ?1h): the cursor keys
 // then send ESC O A-D. Asked from ibmcon 1.10; any other renderer (the
@@ -1533,7 +1532,10 @@ static void TimerTick(void)
     }
     if (due & TICK_COPPER)
     {
-        VtCopperTick();
+        if (STATE_IS(APP_RENDERER_BUILTIN))
+            VtCopperTick();
+        else
+            IbmconCopperTick();
         ScheduleCopperLook();
     }
     if ((due & TICK_NOP) && isConnected)
@@ -1947,13 +1949,14 @@ static void LoadAnsiPalette(struct PrefsStruct *target)
         ShowAnsiColours(scr, target);
     else
         LoadRGB4(&scr->ViewPort, Prefs_Palette(target), 16);
-    if (vtCopper)               // the copper shows the ANSI colours: new ones, drawn by VtCopperTick
+    if (vtCopper)               // the copper shows the ANSI colours: new ones, drawn by the next TICK_COPPER
     {
         UWORD colours[16];
 
         Palette_Get(target, colours);
         VtCopperPalette(colours);
-        VtSetPens(NULL);
+        if (STATE_IS(APP_RENDERER_BUILTIN))
+            VtSetPens(NULL);
     }
     VtRipColoursLost();         // the RIP colours on these pens are gone
 }
@@ -2410,6 +2413,84 @@ add:
 #include "DCTelnet-protocol.h"
 #include "recvgate.h"
 
+/**
+ * @brief Calculate the elapsed time between two E-clock readings.
+ *
+ * The readings and frequency are obtained from ReadEClock(). The end reading must not precede the
+ * start reading, and the interval must be shorter than 2^32 E-Clock ticks (~100 minutes).
+ *
+ * @param startTime Non-NULL starting E-clock reading.
+ * @param endTime Non-NULL ending E-clock reading.
+ * @param freq E-clock frequency in ticks per second.
+ * @return Elapsed milliseconds,
+ *         or -1 if freq is zero or the calculated result exceeds LONG_MAX.
+ *         If the high-word difference indicates an unsupported interval, debug builds assert;
+ *         otherwise -1 is returned.
+ */
+LONG GetElapsedEClockMillis(struct EClockVal* startTime, struct EClockVal* endTime, ULONG freq)
+{
+    // Convert elapsed E-Clock ticks to milliseconds using 32-bit arithmetic:
+    ULONG highDiff = endTime->ev_hi - startTime->ev_hi;
+    ULONG elapsedTicks;
+    ULONG elapsedMS;
+
+    if (freq == 0)
+    {
+        #ifdef _DEBUG
+            assert(FALSE);
+        #endif
+        return -1;
+    }
+
+    // This simple arithmetic supports intervals shorter than 2^32 E-Clock ticks (~100 minutes)
+    // Longer intervals would require proper 64-bit arithmetic.
+    if (highDiff == 0)
+        elapsedTicks = endTime->ev_lo - startTime->ev_lo;
+    else if (highDiff == 1 && endTime->ev_lo < startTime->ev_lo)
+        elapsedTicks = (0xFFFFFFFFUL - startTime->ev_lo) + 1UL + endTime->ev_lo;
+    else
+    {
+        // The interval exceeds the supported range and requires 64-bit arithmetic.
+        #ifdef _DEBUG
+            assert(FALSE);
+        #endif
+        return -1;
+    }
+
+    elapsedMS = (elapsedTicks / freq) * 1000UL + ((elapsedTicks % freq) * 1000UL) / freq;
+
+    if (elapsedMS > LONG_MAX)
+        return -1;
+
+    return (LONG)elapsedMS;
+}
+
+// Response Time on the title bar of DCTelnet's own screen, left of the LEDs. A
+// Workbench title bar is another program's. len < 0 only clears the place.
+static void DrawResponseTime(LONG elapsed, LONG len)
+{
+    struct RastPort *rp;
+    WORD x, width;
+
+    if (!scr || !drawInfo || STATE_IS(APP_ICONIFIED)
+        || !STATE_ARE_ALL(APP_FULLSCREEN | APP_TITLE_BAR_ENABLED))
+        return;
+    rp = &scr->RastPort;
+    width = TextLength(rp, "00000ms 0000b", 13);
+    x = scr->Width - 90 - width;
+    if (x < 0)
+        return;
+    SetAPen(rp, drawInfo->dri_Pens[BARBLOCKPEN]);
+    RectFill(rp, x, 1, x + width - 1, scr->BarHeight - 1);
+    if (len < 0)
+        return;
+    SetAPen(rp, drawInfo->dri_Pens[BARDETAILPEN]);
+    SetBPen(rp, drawInfo->dri_Pens[BARBLOCKPEN]);
+    SetDrMd(rp, JAM2);
+    Move(rp, x, 1 + rp->TxBaseline);
+    TextFmt(rp, "%5ldms %4ldb", elapsed, len);
+}
+
 static void Receive(void)
 {
     static UBYTE outBuffer[sizeof(recvBuffer)];
@@ -2614,6 +2695,20 @@ static void Receive(void)
 
         ResetZmodemContext();
     }
+
+    // Must be put at the very end of Receive() to benchmark latencies:
+    if (responseStartTime.ev_lo == 0 && responseStartTime.ev_hi == 0)
+        return;
+
+    ULONG freq = ReadEClock(&responseEndTime);
+
+    LONG elapsed = GetElapsedEClockMillis(&responseStartTime, &responseEndTime, freq);
+    DrawResponseTime(elapsed, len);
+    if (STATE_IS(APP_RESPONSE_TIME_STDOUT))
+        Printf("\"responseTimeMS\": %ld, \"payloadBytes\": %ld\n", elapsed, len);
+
+    // Reset response time measurement:
+    responseStartTime.ev_lo = 0; responseStartTime.ev_hi = 0;
 }
 
 // After WaitSelect(): Receive() only when the socket is readable (or SSH holds
@@ -2744,17 +2839,16 @@ void LEDs(void)
 /**
  * @brief Run a terminal output speed test and display the elapsed time.
  *
- * The test outputs either the contents of PROGDIR:speedtest.ans or, if the file cannot be opened,
- * 200 colored ASCII lines. The elapsed time is measured with CurrentTime().
+ * The test outputs either the contents of PROGDIR:test-speed.ans or, if the file cannot be opened,
+ * 200 colored ASCII lines. The elapsed time is measured with ReadEClock().
  *
  * The terminal cursor is temporarily hidden during the test.
  *
  */
-static ULONG SpeedTest(void)
+static LONG SpeedTest(void)
 {
-    ULONG before_s, before_micros;
-    ULONG after_s, after_micros;
-    ULONG elapsed_tenths;
+    ULONG freq;
+    LONG elapsedMS;
     BPTR fh;
 
     // "›0 p" = 9B 30 20 70 : Set Cursor Rendition -> make cursor invisible
@@ -2769,12 +2863,11 @@ static ULONG SpeedTest(void)
     {
         LocalPrint("WARNING: The Xem library may hang the terminal window during this test!\r\n"
                    "If this happens, use \"Reset Screen\" from the DCTelnet menu.\r\n");
-        Delay(3 * TICKS_PER_SECOND);
     }
 
-    fh = Open("PROGDIR:speedtest.ans", MODE_OLDFILE);
+    fh = Open("PROGDIR:test-speed.ans", MODE_OLDFILE);
 
-    CurrentTime(&before_s, &before_micros);
+    ReadEClock(&responseStartTime);
 
     if (fh == 0) // File open error, so simply print ASCII lines
     {
@@ -2797,38 +2890,24 @@ static ULONG SpeedTest(void)
         Close(fh);
     }
 
-    CurrentTime(&after_s, &after_micros);
+    freq = ReadEClock(&responseEndTime);
 
-    // Convert the elapsed time to tenths of a second, rounding to the nearest tenth using integer
-    // arithmetic.
-    // CurrentTime() updates the time at most 60 times per second, so the sub-second value has a
-    // maximum resolution of about 0.01667 s, which is sufficient for a tenth-of-a-second
-    // measurement.
-    if (after_micros >= before_micros)
-    {
-        elapsed_tenths = (after_s - before_s) * 10
-                       + (after_micros - before_micros + 50000) / 100000;
-    }
-    else
-    {
-        elapsed_tenths = (after_s - before_s - 1) * 10
-                       + (1000000 - before_micros + after_micros + 50000) / 100000;
-    }
+    elapsedMS = GetElapsedEClockMillis(&responseStartTime, &responseEndTime, freq);
+    LocalFmt("›0m›255B\r\nDuration: %ld milliseconds\r\n", elapsedMS);
 
-    LocalFmt("›0m›255B\r\nDuration: %ld.%ld seconds\r\n",
-             elapsed_tenths / 10,
-             elapsed_tenths % 10);
+    // Reset response time measurement:
+    responseStartTime.ev_lo = 0; responseStartTime.ev_hi = 0;
 
     if (fh == 0)
     {
-        if (elapsed_tenths == 0)
+        if (elapsedMS == 0)
         {
             LocalPrint("Rating: Incredible\r\n");
         }
         else
         {
             // Round to the nearest integer using integer arithmetic.
-            LONG lines_per_second = (2000 + elapsed_tenths / 2) / elapsed_tenths;
+            LONG lines_per_second = (200000 + (elapsedMS >> 1)) / elapsedMS;
 
             STRPTR rating;
 
@@ -2848,7 +2927,7 @@ static ULONG SpeedTest(void)
     // Restore cursor visibility after the test.
     ConWrite("›1 p", 4);
 
-    return elapsed_tenths;
+    return elapsedMS;
 }
 
 static void ClearScrollBack(void)
@@ -2941,6 +3020,7 @@ static void Finger(void)
     }
 }
 
+#define TEST_RENDERER_FROM_PREFS  0xFFFFFFFF
 
 
 int main(int argc, char *argv[])
@@ -2949,6 +3029,7 @@ int main(int argc, char *argv[])
     LONG i;
     struct timeval timeout;
     fd_set rd;
+    ULONG testRenderer = 0;
     int returnCode = RETURN_FAIL;
     #ifdef _DEBUG
         ULONG beforeSigAlloc;
@@ -2971,8 +3052,48 @@ int main(int argc, char *argv[])
 
     if(argc >= 2)
     {
-        if(strcmp(argv[1], "?") == 0 || strcmp(argv[1], "/?") == 0 || strcmp(argv[1], "-?") == 0 ||
-           strcmp(argv[1], "-h")  == 0 || strcmp(argv[1], "--help")  == 0)
+        if (stricmp(argv[1], "--test-speed") == 0)
+        {
+            if (argc > 3) // too many parameters
+            {
+                PutStr("Invalid renderer: use [builtin|console|xem|ibmcon].\n");
+                goto clean_exit;
+            }
+            else if (argc == 3)  // a parameter is specified:
+            {
+                if      (stricmp(argv[2], "builtin") == 0)
+                    testRenderer = APP_RENDERER_BUILTIN;
+                else if (stricmp(argv[2], "console") == 0)
+                    testRenderer = APP_RENDERER_CONSOLE_DEVICE;
+                else if (stricmp(argv[2], "xem")     == 0)
+                    testRenderer = APP_RENDERER_XEM_LIB;
+                else if (stricmp(argv[2], "ibmcon")  == 0)
+                    testRenderer = APP_RENDERER_IBMCON_DEVICE;
+                else
+                {
+                    PutStr("Invalid renderer: use [builtin|console|xem|ibmcon].\n");
+                    goto clean_exit;
+                }
+            }
+            else  // argc == 2, no parameter, use the renderer saved in Prefs
+            {
+                testRenderer = TEST_RENDERER_FROM_PREFS;
+            }
+        }
+        else if(stricmp(argv[1], "--bench-responsiveness") == 0)
+        {
+            // will be enabled just before the main loop
+        }
+        else if(stricmp(argv[1], "--build-info") == 0)
+        {
+            PutStr(
+             "\"buildHash\":\"" STR(BUILD_HASH) "\", \"compiler\":\"" STR(COMPILER_STRING)  "\"\n");
+
+            returnCode = RETURN_OK;
+            goto clean_exit;
+        }
+        else if(strcmp(argv[1], "?") == 0 || strcmp(argv[1], "/?") == 0 || strcmp(argv[1], "-?") == 0 ||
+                strcmp(argv[1], "-h")  == 0 || strcmp(argv[1], "--help")  == 0)
         {
             PutStr(
                 "DCTelnet "DCTELNET_VERSION " (build " STR(BUILD_HASH) ") ("__DATE__
@@ -2981,9 +3102,21 @@ int main(int argc, char *argv[])
                 "\n"
                 "Usage: DCTelnet <host> [<port>]\n"
                 "       DCTelnet --replay <file>   (show a file as host output, print the canvas checksum)\n"
+                "       DCTelnet --test-speed [builtin|console|xem|ibmcon]\n"
+                "       DCTelnet --bench-responsiveness\n"
+                "       DCTelnet --build-info\n"
             );
 
             returnCode = RETURN_OK;
+            goto clean_exit;
+        }
+        else if (stricmp(argv[1], "--replay") == 0)
+        {
+            // its file name is read below
+        }
+        else if (argv[1][0] == '-' || argv[1][0] == '/')
+        {
+            PutStr("Unknown option.\n");
             goto clean_exit;
         }
 
@@ -3078,6 +3211,20 @@ int main(int argc, char *argv[])
 
 
     if (! LoadPrefs()) goto clean_exit;
+    // Override the renderer IMMEDIATELY AFTER LoadPrefs() and BEFORE TimerOpen(), RexxOpen()...
+    if (testRenderer)
+    {
+        if (testRenderer == TEST_RENDERER_FROM_PREFS)
+        {
+            testRenderer = prefs.State & APP_RENDERER_ALL;
+        }
+        else    // The command-line argument overrides the saved renderer preference.
+        {
+            STATE_UNSET(APP_RENDERER_ALL);
+            STATE_SET(testRenderer);
+        }
+    }
+
     TimerOpen();                        // timed jobs (none pending: no request)
     RexxOpen();                         // the ARexx port, when ARexx is there
     SitePrefs_HandInit(&handChanges, &prefs);
@@ -3121,6 +3268,13 @@ int main(int argc, char *argv[])
     if (! OpenDisplay())
         goto clean_exit;
 
+    // OpenDisplay() may succeed by falling back to another renderer if the selected one fails
+    if (testRenderer && !STATE_IS(testRenderer))
+    {
+        PutStr("Failed to initialize the requested renderer.\n");
+        goto clean_exit;
+    }
+
     #ifdef _DEBUG
         PutStr("<-- OpenDisplay()\n");
         PutStr("SigAlloc:"); PrintBitsULONG(mainTask->tc_SigAlloc);
@@ -3139,13 +3293,21 @@ int main(int argc, char *argv[])
     {
         if (stricmp(server, "--test-speed") == 0)
         {
-            ULONG elapsed_tenths = SpeedTest();
+            LONG elapsedMS = SpeedTest();
 
-            Printf("{\"renderer_duration_seconds\":%ld.%ld}\r\n", elapsed_tenths / 10, elapsed_tenths % 10);
+            STRPTR s = (argc == 3) ? argv[2] : "from Prefs";
+            Printf("\"renderer\": \"%s\", \"renderTimeMS\": %ld", s, elapsedMS);
+
+            if (argc < 3) SavePrefs();      // a renderer given for the test is not the user's choice
 
             returnCode = RETURN_OK;
 
             goto clean_exit;
+        }
+        else if (stricmp(server, "--bench-responsiveness") == 0)
+        {
+            STATE_SET(APP_RESPONSE_TIME_VISIBLE); // no need to update the checkmark state in UI
+            STATE_SET(APP_RESPONSE_TIME_STDOUT); // no need to update the checkmark state in UI
         }
         else
         {
@@ -3378,7 +3540,7 @@ int main(int argc, char *argv[])
         }
     } /* -- end of main loop -- */
 
-    SavePrefs();
+    if (!replayPath[0]) SavePrefs();        // --replay forced the built-in renderer
 
     STATE_UNSET(APP_TITLE_BAR_ENABLED);
 
@@ -3395,7 +3557,7 @@ clean_exit:
     Shadow_Close();                 // so does the console renderers' shadow screen
 
     ClearScrollBack();
-    FreeMem(scrollbackList, sizeof(struct List));
+    if (scrollbackList) FreeMem(scrollbackList, sizeof(struct List));
 
     if (SocketBase)    CloseLibrary(SocketBase);
     if (IconBase)      CloseLibrary(IconBase);
@@ -3851,7 +4013,7 @@ static void Information(void)
                 nBytesReceived);
     }
     else
-        SimpleReq("Not isConnected");
+        SimpleReq("You better connect first.");
 }
 
 
@@ -4071,6 +4233,9 @@ static void RexxCommand(struct RexxMsg *msg)
         return;
     case REXX_SEND:
     case REXX_SENDLN:
+        // Must be put as soon as a key is pressed to benchmark response times:
+        if (STATE_IS(APP_RESPONSE_TIME_VISIBLE))
+            ReadEClock(&responseStartTime);
         if (!isConnected) { RexxReply(msg, 10, NULL); return; }
         TypedSend_Rexx(PETSCII_SESSION() ? 1 : 0, cmd.arg1, cmd.verb == REXX_SENDLN,
                        STATE_IS(APP_RETURN_SENDING_CRLF) ? 1 : 0,
@@ -4651,6 +4816,10 @@ static void GetWindowMsg(struct Window *wwin)
 
                 if(!(code & IECODE_UP_PREFIX))
                 {
+                    // Must be put as soon as a key is pressed to benchmark response times:
+                    if (STATE_IS(APP_RESPONSE_TIME_VISIBLE))
+                        ReadEClock(&responseStartTime);
+
                     int id = Keys_FromRawCode(code);
                     int c64 = -1;
 
@@ -4790,7 +4959,6 @@ static void GetWindowMsg(struct Window *wwin)
                                 register long r;
                                 strlcpy(buf, prefs.UploadPath, sizeof(buf));
                                 AddPart(buf, fbuf, sizeof(buf));
-                                SimpleReq(buf);
                                 fileHandle = Open(buf, MODE_OLDFILE);
                                 if(fileHandle)
                                 {
@@ -4869,6 +5037,13 @@ static void GetWindowMsg(struct Window *wwin)
                                 RectFill(&scr->RastPort, scr->Width-86, 2, scr->Width-60, BAR_TEXT_HEIGHT-1);
                             }
                         }
+                        break;
+
+                    case MENU_RESPONSE_TIME:
+                        UpdatePrefsFromMenu(item, APP_RESPONSE_TIME_VISIBLE);
+                        if (!(item->Flags & CHECKED)) DrawResponseTime(0, -1);
+                        // Reset response time measurement:
+                        responseStartTime.ev_lo = 0; responseStartTime.ev_hi = 0;
                         break;
 
                     case MENU_TITLE_BAR:
@@ -5743,8 +5918,8 @@ static void ReleaseAnsiPens(void)
             ReleasePen(scr->ViewPort.ColorMap, ansiColourPens[i]);
 }
 
-// The built-in renderer on a Workbench without a pen for every colour: the
-// copper shows the others, row by row. Its pens are taken before the ANSI
+// The built-in renderer, or ibmcon 1.13, on a Workbench without a pen for every
+// colour: the copper shows the others, row by row. Its pens are taken before the ANSI
 // colours', which may not leave a free one. On 16 colours or fewer only the
 // paper and the default text take a shared pen (ObtainWorkbenchPens did), so
 // the Workbench keeps the others; the rest uses the pens there are. Refused
@@ -5781,7 +5956,13 @@ static void OpenCopperColours(const UWORD colours[16])
     TimerArm();
 }
 
-// The built-in renderer on DCTelnet's own screen of 2, 4 or 8 colours: every
+// Can the renderer show the copper's colours? ibmcon from 1.13 on a 68020 or better (ibmcopper.c).
+static BOOL RendererHasCopper(void)
+{
+    return STATE_IS(APP_RENDERER_BUILTIN) || (STATE_IS(APP_RENDERER_IBMCON_DEVICE) && ibmconDamage);
+}
+
+// Such a renderer on DCTelnet's own screen of 2, 4 or 8 colours: every
 // pen but the paper (and on 8 colours the default text and two more) is the
 // copper's. Nothing but the text is drawn on the text's lines there.
 static void OpenOwnCopper(void)
@@ -5789,7 +5970,7 @@ static void OpenOwnCopper(void)
     UWORD colours[16];
     WORD why, depth = (WORD)AppScreenDepth(scr);
 
-    if (!STATE_IS(APP_RENDERER_BUILTIN) || !STATE_IS(APP_FULLSCREEN) || depth > 3
+    if (!RendererHasCopper() || !STATE_IS(APP_FULLSCREEN) || depth > 3
         || GfxBase->LibNode.lib_Version < 39 || vtCopper)
         return;
     vtCopper = ca_open_own(win, depth < 3 ? 3 : VT_COPPER_PENS, depth < 3 ? 0 : 1UL << 7, &why);
@@ -5809,7 +5990,7 @@ static void ObtainWorkbenchPens(void)
         || GfxBase->LibNode.lib_Version < 39 || wbPensObtained)
         return;
     Palette_Get(&prefs, colours);
-    if (STATE_IS(APP_RENDERER_BUILTIN))
+    if (RendererHasCopper())
     {
         ObtainAnsiPens(colours, AppScreenDepth(scr) <= 4 ? ANSI_PENS_PAPER : ANSI_PENS_ALL);
         OpenCopperColours(colours);
@@ -5839,11 +6020,16 @@ static void ReleaseWorkbenchPens(void)
 // IOERR_NOCMD and keeps pens 0-15. Also sent to an open console.
 static void SendPenTable(void)
 {
-    if (!ansiOwnPens || !STATE_IS(APP_RENDERER_IBMCON_DEVICE))
+    if ((!ansiOwnPens && !vtCopper) || !STATE_IS(APP_RENDERER_IBMCON_DEVICE))
         return;
+    if (vtCopper)               // the pens the copper reloads get stand-ins
+        VtStockPens(ansiOwnPens ? ansiColourPens : NULL, ibmconPens);
+    else
+        memcpy(ibmconPens, ansiColourPens, sizeof(ibmconPens));
+    ibmconSkipY = -1;           // the console is cleared
     writeConsoleReq->io_Command = IBMCMD_SETPENS;
-    writeConsoleReq->io_Data    = ansiColourPens;
-    writeConsoleReq->io_Length  = sizeof(ansiColourPens);
+    writeConsoleReq->io_Data    = ibmconPens;
+    writeConsoleReq->io_Length  = sizeof(ibmconPens);
     DoIO((struct IORequest *)writeConsoleReq);
     penTableError = writeConsoleReq->io_Error;
 }
@@ -5912,9 +6098,6 @@ static BOOL OpenConsoleDevice(void)
             unitNumber = CONU_CHARMAP;
     }
 
-    // ibmcon on the Workbench: the ANSI colours take 16 shared pens of exactly
-    // their colours from its palette (V39); they go back in CloseConsoleDevice().
-    ObtainWorkbenchPens();
     memset(&consoleSwap, 0, sizeof(consoleSwap));   // a fresh console: no sequence half-read
 
     //the window that is used by the console device for output:
@@ -5943,6 +6126,14 @@ static BOOL OpenConsoleDevice(void)
     if(b == RETURN_OK)
     {
         isConDeviceOpened = TRUE;
+        // Not on a 68000: a menu move that scrolls would take half as long again.
+        ibmconDamage = STATE_IS(APP_RENDERER_IBMCON_DEVICE) && (SysBase->AttnFlags & AFF_68020)
+                    && IbmconDamage();
+
+        // ibmcon on the Workbench: the ANSI colours take 16 shared pens of exactly
+        // their colours from its palette (V39); they go back in CloseConsoleDevice().
+        ObtainWorkbenchPens();
+        OpenOwnCopper();
         LimitTerminalWidth();       // the font is final now
 
         SendPenTable();
@@ -5970,6 +6161,7 @@ static BOOL OpenConsoleDevice(void)
 static void CloseConsoleDevice(void)
 {
     ReleaseWorkbenchPens();
+    ibmconDamage = FALSE;
     // The built-in terminal's engine stays: a display reopen draws its cells
     // again (VtOpen); only the pens go with the screen.
     VtReleasePens();

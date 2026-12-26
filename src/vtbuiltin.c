@@ -106,6 +106,9 @@ static BOOL vtCopperStale;          /* the palette changed: every row again */
 static WORD vtRowN;                 /* the screen's pens, 0: more than 16 */
 static UWORD vtRowShown[32];        /* what they show on the row being drawn */
 static UBYTE vtRowPen[256];         /* the row's pen per colour, 0xFF: not known */
+static UWORD vtRowPenFor[16] = { 0xFFFF };  /* what the pens showed when vtRowPen was found; 0xFFFF: nothing */
+static WORD  vtRowPenN;             /* the number of pens vtRowPen was found among */
+static ULONG vtRowPenAge;           /* counts how often vtRowPen started empty */
 #define VT_PEN_SLOT 240             /* vtRowN: slots 240-255 are pens 0-15 */
 
 /* pen itself, or its stand-in while the copper reloads it. */
@@ -129,7 +132,32 @@ static void VtCopperPalette(const UWORD ansi[16])
         for (vtExact[i] = 0, pen = 0; pen < vtRowN && !vtExact[i]; pen++)
             vtExact[i] = (UBYTE)(ca_shows(vtCopper, pen, vtCopperRgb[i]) != 0);
     vtExact[0] = 1;     /* the paper: the same pen as the window's margins */
+    vtRowPenFor[0] = 0xFFFF;    /* other colours to find pens for */
     vtCopperStale = TRUE;
+}
+
+/* What the pens show on row y, for Vt_RowPens(). paper: colour 0's pen. */
+static void VtRowColoursBegin(WORD y, UBYTE paper)
+{
+    ca_shown(vtCopper, y, vtRowShown);
+    /* a row that shows the colours of the one before keeps the pens found there:
+     * a search per colour and row costs a 68000 about half a millisecond */
+    if (Vt_SameShown(vtRowShown, vtRowN, vtRowPenFor) && vtRowN && vtRowN == vtRowPenN && vtRowPen[0] == paper)
+        return;
+    vtRowPenN = vtRowN;
+    memset(vtRowPen, 0xFF, sizeof(vtRowPen));
+    vtRowPen[0] = paper;
+    vtRowPenAge++;
+}
+
+/* The ANSI colours a stock pen shows, which need no copper pen (ca_assign). */
+static void VtExactPens(unsigned char exact[16])
+{
+    WORD i;
+
+    for (i = 0; i < 16; i++)
+        exact[i] = vtRowN ? vtExact[i] : (unsigned char)ca_shows(vtCopper, vtStockPen[i], vtCopperRgb[i]);
+    exact[0] = 1;       /* the paper: the same pen as the window's margins */
 }
 
 /* Before the cells of row y (y < 0: the stock colours) are drawn. */
@@ -137,9 +165,24 @@ static void VtRowBegin(int y)
 {
     if (!vtCopper || !vtRowN)
         return;
-    ca_shown(vtCopper, (WORD)y, vtRowShown);
-    memset(vtRowPen, 0xFF, sizeof(vtRowPen));
-    vtRowPen[0] = term_pen_map[0];
+    VtRowColoursBegin((WORD)y, term_pen_map[0]);
+}
+
+/* The stock pens of the ANSI colours beside the copper (pens NULL: DCTelnet's
+ * own screen), and in map what the renderer draws them with. */
+static void VtStockPens(const UBYTE *pens, UBYTE map[16])
+{
+    WORD i;
+
+    vtCopperOwn = pens == NULL;
+    ca_shown(vtCopper, -1, vtRowShown);
+    for (i = 0; i < 16; i++) {
+        /* vtRowN: only the paper and the default text of a Workbench window have pens of their own */
+        vtStockPen[i] = vtRowN && (!pens || (i != 0 && i != 7))
+                      ? Vt_NearestPen(vtRowShown, vtRowN, vtCopperRgb[i], -1) : pens[i];
+        /* the own screen's rows with pictures show the stock colours (VtCopperRows) */
+        map[i] = pens ? VtSparePen(vtStockPen[i]) : vtStockPen[i];
+    }
 }
 
 /* The ANSI colours' pens (NULL: 0-15) and the copper's, to the engine. */
@@ -152,15 +195,7 @@ static void VtSetPens(const UBYTE *pens)
         term_set_pens(pens);
         return;
     }
-    vtCopperOwn = pens == NULL;
-    ca_shown(vtCopper, -1, vtRowShown);
-    for (i = 0; i < 16; i++) {
-        /* vtRowN: only the paper and the default text of a Workbench window have pens of their own */
-        vtStockPen[i] = vtRowN && (!pens || (i != 0 && i != 7))
-                      ? Vt_NearestPen(vtRowShown, vtRowN, vtCopperRgb[i], -1) : pens[i];
-        /* the own screen's rows with pictures show the stock colours (VtCopperRows) */
-        map[i] = pens ? VtSparePen(vtStockPen[i]) : vtStockPen[i];
-    }
+    VtStockPens(pens, map);
     term_set_pens(map);
     if (vtRowN)
         for (i = 0; i < 16; i++)
@@ -182,15 +217,13 @@ static BOOL VtCopperRows(int y0, int y1)
     struct CaRow row;
     BOOL changed = FALSE;
     BOOL gzz = (win->Flags & WFLG_GIMMEZEROZERO) != 0;
-    int y, i, n;
+    int y, n;
     vt_image_view v;
 
     ca_geometry(vtCopper, (WORD)(TERM_PX(0) + (gzz ? win->BorderLeft : 0)),
                 (WORD)(TERM_PY(0) + (gzz ? win->BorderTop : 0)),
                 (WORD)(1 << term_xs), 8, term_cols, term_rows);
-    for (i = 0; i < 16; i++)
-        exact[i] = (unsigned char)ca_shows(vtCopper, vtStockPen[i], vtCopperRgb[i]);
-    exact[0] = 1;       /* the paper: the same pen as the window's margins */
+    VtExactPens(exact);
     for (y = y0; y < y1; y++) {
         const vt_cell *c = vt_row(vtTerm, y - vtScrollOff, &n);
 

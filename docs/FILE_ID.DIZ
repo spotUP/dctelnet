@@ -3,10 +3,8 @@
 | | | | |     | | / _ \ || '_ \ / _ \ __|
 | |_| | |___  | ||  __/ || | | |  __/ |_
 |____/ \____| |_| \___|_||_| |_|\___|___|
-DCTelnet v2.0-dev (xx mmm 202y)
-A classic Amiga Telnet/BBS client with Zmodem
-* 68000 compatible
-* Fullscreen, windowed, and iconified modes
-* Fast: uses the TCP/IP stack directly
-* No telser/MUI/ClassAct/ReAction needed
-* NEW v2.0-dev: TODO
+DCTelnet v2.0-UP/X2 (26.12.2026) unofficial
+Telnet/BBS client, Zmodem, SSH, 68000 and up
+* NEW: RIPscrip, kitty and sixel pictures
+* NEW: more colours on 4/8-colour screens
+* Fast, no telser/MUI/ClassAct/ReAction

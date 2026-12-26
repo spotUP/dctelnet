@@ -169,6 +169,71 @@ UBYTE Vt_NearestPen(const UWORD *shown, WORD n, UWORD rgb12, WORD not)
     return bestPen;
 }
 
+#define CONSOLE_UNDERLINE 0x01
+#define CONSOLE_REVERSE   0x20
+#define CONSOLE_BLINK     0x40
+
+BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, UBYTE *fg, UBYTE *bg)
+{
+    BOOL reverse = (cell[3] & CONSOLE_REVERSE) != 0;
+
+    *fg = cell[reverse ? 2 : 1] & 15;
+    *bg = cell[reverse ? 1 : 2] & 15;
+    return ice || !(cell[3] & CONSOLE_BLINK);
+}
+
+void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
+                     UWORD cnt[16])
+{
+    UWORD *text = cnt, *paper = cnt;    /* the counters of the cell's colours */
+    UBYTE fg, bg, a1 = 0, a2 = 0, a3 = 0;
+    BOOL ours = FALSE;
+    WORD i;
+
+    for (i = 0; i < 16; i++)
+        cnt[i] = 0;
+    for (i = 0; i < n; i++, cells += 4)
+    {
+        /* a cell with its neighbour's colours and flags counts for the same two */
+        if (!i || cells[1] != a1 || cells[2] != a2 || cells[3] != a3)
+        {
+            a1 = cells[1];
+            a2 = cells[2];
+            a3 = cells[3];
+            ours = Vt_ConsoleCell(cells, ice, &fg, &bg);
+            text = &cnt[canon[fg]];
+            paper = &cnt[canon[bg]];
+        }
+        if (!ours)
+            continue;
+        *paper += 2;
+        if (cells[0] != ' ' || (a3 & CONSOLE_UNDERLINE))
+            ++*text;
+    }
+}
+
+void Vt_KeepCopperPens(struct CaRow *row, const WORD pen[], const UBYTE *pens)
+{
+    struct CaRow ranked = *row;
+    UBYTE placed[CA_MAXK] = { 0 }, taken[CA_MAXK] = { 0 };
+    WORD i, j;
+
+    for (i = 0; i < ranked.n; i++)
+        for (j = 0; j < ranked.n; j++)
+            if (pen[i] == (WORD)pens[j])
+            {
+                row->col[j] = ranked.col[i];
+                placed[i] = taken[j] = 1;
+            }
+    for (i = j = 0; i < ranked.n; i++)
+        if (!placed[i])
+        {
+            while (taken[j])
+                j++;
+            row->col[j++] = ranked.col[i];
+        }
+}
+
 #define VT_LOOKS_DIFFERENT 48           /* 4 of 15 steps on every gun */
 
 void Vt_RowPens(const UWORD *shown, WORD n, const UWORD rgb12[256], UBYTE cache[256],
@@ -182,6 +247,20 @@ void Vt_RowPens(const UWORD *shown, WORD n, const UWORD rgb12[256], UBYTE cache[
     *fgPen = cache[f];
     if (*fgPen == *bgPen && Distance12(rgb12[f], rgb12[b]) >= VT_LOOKS_DIFFERENT)
         *fgPen = Vt_NearestPen(shown, n, rgb12[f], *bgPen);
+}
+
+BOOL Vt_SameShown(const UWORD *shown, WORD n, UWORD *known)
+{
+    BOOL same = TRUE;
+    WORD i;
+
+    for (i = 0; i < n; i++)
+        if (known[i] != shown[i])
+        {
+            known[i] = shown[i];
+            same = FALSE;
+        }
+    return same;
 }
 
 #ifndef HAM_KEY

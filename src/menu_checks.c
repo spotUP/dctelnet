@@ -18,6 +18,7 @@ static const struct { enum MenuItemID id; ULONG flag; } stateChecks[] = {
     { MENU_RLOGIN,              APP_RLOGIN },
     { MENU_SSH,                 APP_SSH },
     { MENU_FAST_SCROLL,         APP_FAST_SCROLL_ENABLED },
+    { MENU_RESPONSE_TIME,       APP_RESPONSE_TIME_VISIBLE },
 };
 
 BOOL MenuChecks_Checked(const struct PrefsStruct *p, enum MenuItemID id, BOOL *checked)

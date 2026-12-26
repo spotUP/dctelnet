@@ -14,10 +14,12 @@
 # make debug              ->  build 68000 & 68020 debug binaries
 # make docker-debug       ->  build only 68000 debug binary inside the Docker build container
 # make DEBUG=yes 68000    ->  build only 68000 debug binary
+# make xemviewdata        ->  build xemviewdata.library with m68k-linux-gnu-gcc & elf2hunk.py
 # make ibmcon             ->  build ibmcon.device binary with VASM inside the Docker build container
 # make DEBUG=yes clean    ->  clean debug binaries
 # make clean              ->  clean release binaries
-# make allclean           ->  clean debug & release binaries
+# make allclean           ->  clean debug & release binaries, sshlib, xemviewdata
+# make docs-check         ->  check that docs/DCTelnet.readme and DCTelnet.guide are up to date
 #
 # Tested on Windows with:
 #   VBCC 0.9h patch 3
@@ -58,6 +60,8 @@ CPU       ?= 68000
 ifeq ($(OS),Windows_NT)
 	NDK32_INC ?= $(VBCC)/NDK3.2R4/Include_H
 	NET_INC   ?= third_party/netinclude
+else
+	OS = $(shell uname -s)
 endif
 
 ifeq ($(TOOLCHAIN),gcc)
@@ -86,14 +90,6 @@ ifeq ($(MAKECMDGOALS),build)
   endif
 endif
 
-# Submodules must be checked out before anything else can be built.
-ifeq (,$(wildcard third_party/retro32-term/term-engine.c))
-  $(error third_party/retro32-term/term-engine.c is missing. Run 'git submodule update --init --recursive')
-endif
-ifeq (,$(wildcard ../ibmcon/Makefile))
-  $(error ../ibmcon/Makefile is missing. Run 'git submodule update --init --recursive')
-endif
-
 ifeq ($(OS),Windows_NT)
 #    Windows-specific: PowerShell accepts '/' as path separator which eases cross-platform Makefile,
 #    but disallows backslash line continuation. Thus, all commands MUST fit on a SINGLE line.
@@ -101,6 +97,7 @@ ifeq ($(OS),Windows_NT)
 	SHELL       := powershell.exe
 	.SHELLFLAGS := -NoProfile -NoLogo -NonInteractive -ExecutionPolicy bypass -Command
 	RM    := function rmps{ foreach ($$f in $$args){rm -Literal $$f -EA Silent} } ; rmps
+	CP:=cp
 	TOUCH := $$null = New-Item -ItemType File -Force -Path
 	MKDIR := function mdps{ foreach ($$f in $$args){$$null = mkdir -Force -Path  $$f} } ; mdps
 #   PODMAN_USERNS=keep-id needed when podman is used instead of docker:
@@ -110,6 +107,7 @@ ifeq ($(OS),Windows_NT)
 	AMIGADATE = $(shell Get-Date -Format 'd.M.yyyy')
 else
 	RM:=rm -f
+	CP:=cp -p
 	TOUCH:=touch
 	MKDIR := mkdir -p
 	DOCKER := env PODMAN_USERNS=keep-id  docker
@@ -166,7 +164,7 @@ endif
 
 BUILD_HASH := $(shell git rev-parse --short HEAD 2>$(NULL))
 
-CFLAGS += -D"COMPILER_STRING=$(COMPILER_STRING)" -DBUILD_HASH=$(BUILD_HASH) -D"AMIGADATE=$(AMIGADATE)"  $(INCLUDES)
+CFLAGS += -D"COMPILER_STRING=$(COMPILER_STRING)-$(OS)" -DBUILD_HASH=$(BUILD_HASH) -D"AMIGADATE=$(AMIGADATE)"  $(INCLUDES)
 
 
 TARGET     := DCTelnet
@@ -175,8 +173,8 @@ SRCS       := DCTelnet.c connect.c guis.c Xfer.c Xem_wrapper.c requesters.c util
               screenfont.c progdir.c shipped.c listsel.c textedit.c dsr.c keys.c clip.c charset.c ansiscan.c ticks.c renderer.c waitfor.c rexxcmd.c rlogin.c ansimusic.c sound.c booklist.c sshconn.c knownhosts.c connectaddr.c vtpersonality.c vtpens.c vtinput.c glyphraster.c typed_send.c menu_checks.c iconpens.c nearest_pen.c vtdownload.c \
               third_party/vtcon/engine/vtengine.c third_party/vtcon/render/glyphmap.c vtshadow.c \
               third_party/vtcon/render/pens_amiga.c third_party/vtcon/copper/ca.c third_party/vtcon/copper/ca_amiga.c third_party/vtcon/copper/piccopper.c
-DEPS       := vtbuiltin.c third_party/vtcon/engine/vtengine.h third_party/vtcon/engine/ansimusic.c third_party/vtcon/engine/kitty.c third_party/vtcon/engine/rip.h third_party/vtcon/engine/rip_parse.c third_party/vtcon/engine/rip_pal.c third_party/vtcon/engine/rip_mouse.c third_party/vtcon/engine/canvas.c third_party/vtcon/engine/rip_font.c third_party/vtcon/engine/rip_fontdata.inc third_party/vtcon/engine/rip_draw.c third_party/vtcon/engine/rip_vt.c third_party/vtcon/engine/font8x8.inc third_party/vtcon/engine/vtcaps.inc third_party/vtcon/engine/vtwidth.h third_party/vtcon/render/glyphmap.h third_party/vtcon/render/pen_rule.h third_party/vtcon/render/pens_amiga.h third_party/vtcon/copper/ca.h third_party/vtcon/copper/ca_amiga.h third_party/vtcon/copper/piccopper.h third_party/vtcon/copper/copgeo.h third_party/vtcon/copper/ovgeo.h abook.h connect.h DCTelnet.h DCTelnet-debug.h DCTelnet-protocol.h third_party/retro32-term/term-engine.c edit.h fkey.h guis.h Xfer.h Xem_wrapper.h requesters.h utils.h prefs.h prefs_file.h site_prefs.h palette.h screenfont.h progdir.h shipped.h listsel.h textedit.h dsr.h keys.h clip.h charset.h ansiscan.h ticks.h waitfor.h rexxcmd.h rlogin.h ansimusic.h sound.h booklist.h sshconn.h knownhosts.h sshlib/include/libraries/ssh.h connectaddr.h renderer.h vtpersonality.h vtpens.h vtinput.h glyphraster.h typed_send.h menu_checks.h iconpens.h nearest_pen.h petscii_font.h vtshadow.h recvgate.h vtdownload.h
-INSTALLDIR := ../build/installed/DCTelnet
+DEPS       := vtbuiltin.c ibmcopper.c third_party/vtcon/engine/vtengine.h third_party/vtcon/engine/ansimusic.c third_party/vtcon/engine/kitty.c third_party/vtcon/engine/rip.h third_party/vtcon/engine/rip_parse.c third_party/vtcon/engine/rip_pal.c third_party/vtcon/engine/rip_mouse.c third_party/vtcon/engine/canvas.c third_party/vtcon/engine/rip_font.c third_party/vtcon/engine/rip_fontdata.inc third_party/vtcon/engine/rip_draw.c third_party/vtcon/engine/rip_vt.c third_party/vtcon/engine/font8x8.inc third_party/vtcon/engine/vtcaps.inc third_party/vtcon/engine/vtwidth.h third_party/vtcon/render/glyphmap.h third_party/vtcon/render/pen_rule.h third_party/vtcon/render/pens_amiga.h third_party/vtcon/copper/ca.h third_party/vtcon/copper/ca_amiga.h third_party/vtcon/copper/piccopper.h third_party/vtcon/copper/copgeo.h third_party/vtcon/copper/ovgeo.h abook.h connect.h DCTelnet.h DCTelnet-debug.h DCTelnet-protocol.h third_party/retro32-term/term-engine.c edit.h fkey.h guis.h Xfer.h Xem_wrapper.h requesters.h utils.h prefs.h prefs_file.h site_prefs.h palette.h screenfont.h progdir.h shipped.h listsel.h textedit.h dsr.h keys.h clip.h charset.h ansiscan.h ticks.h waitfor.h rexxcmd.h rlogin.h ansimusic.h sound.h booklist.h sshconn.h knownhosts.h sshlib/include/libraries/ssh.h connectaddr.h renderer.h vtpersonality.h vtpens.h vtinput.h glyphraster.h typed_send.h menu_checks.h iconpens.h nearest_pen.h petscii_font.h vtshadow.h recvgate.h vtdownload.h
+INSTALLDIR := ../tests/installed/DCTelnet
 
 # OBJ subdir depends on TOOLCHAIN and DEBUG flag (use DEBUG=yes to enable)
 OBJ_SUFFIX ?= release
@@ -196,7 +194,7 @@ MAKEFILE_UPTODATE=$(OBJDIR)/Makefile.uptodate
 
 
 # make treats a phony target as always out-of-date and runs its recipe when requested.
-.PHONY: all clean allclean debug release ci docker-debug docker-release ibmcon sshlib tests package
+.PHONY: all clean allclean debug release ci docker-debug docker-release xemviewdata ibmcon sshlib tests package docs-check
 
 all: $(MAKEFILE_UPTODATE) 68000 68020
 
@@ -218,7 +216,12 @@ DOCKER_RUN = $(DOCKER) run $(INTERACTIVE) --user $(DOCKER_USER) -q --rm --volume
 
 # "ci" target matches the behavior implemented in the GitHub Actions workflow.
 # Keep in sync with `.github/workflows/build.yml`.
-ci: docker-debug  docker-release  ibmcon  sshlib  tests  package
+ci: docs-check  docker-debug  docker-release  xemviewdata  ibmcon  sshlib  tests  package
+
+# docs/DCTelnet.readme and docs/DCTelnet.guide are generated by tools/sync_docs.py.
+docs-check:
+	$(info =========================== make docs-check ==================================)
+	python3 ../tools/sync_docs.py --check
 
 docker-debug:
 	$(DOCKER_RUN) make TOOLCHAIN=$(TOOLCHAIN) BUILD_HASH=$(BUILD_HASH) DEBUG=yes 68000
@@ -231,6 +234,14 @@ docker-release:
 
 release:
 	$(MAKE) all
+
+xemviewdata:
+	$(info =========================== make xemviewdata ==================================)
+ifeq ($(OS),Darwin)
+	$(MAKE) CROSS=m68k-elf- -C third_party/xemviewdata
+else
+	$(MAKE) -C third_party/xemviewdata
+endif
 
 ibmcon:
 	$(info =========================== make ibmcon ==================================)
@@ -250,6 +261,7 @@ sshlib:
 tests:
 	$(info =========================== make tests ==================================)
 	$(DOCKER_RUN) make -C ../tests
+	$(DOCKER_RUN) make -C third_party/xemviewdata  test
 
 package:
 	$(info =========================== make package ==================================)
@@ -292,6 +304,16 @@ else
 	-ls -ln ../.. | head
 endif
 	@echo ---
+
+.PHONY: check-submodules
+all 68000 68020 docker-debug docker-release package build tests install xemviewdata: | check-submodules
+check-submodules:
+	$(eval OUTPUT := $(shell git submodule status --recursive))
+	$(eval OUTDATED := $(filter +% -% U%, $(OUTPUT)))
+	$(if $(OUTDATED), \
+		$(error Submodules are not up to date, run: "git submodule update --init --recursive"), \
+		$(info  OK: all submodules are up to date) \
+	)
 
 LIBS := -lamiga     # needed for NewObject() in guis.c. It is a varargs stub for NewObjectA().
 
@@ -341,18 +363,25 @@ $(INSTALLDIR):
 	@echo "------------- mkdir $@ --------------------"
 	$(MKDIR) $@
 
+$(INSTALLDIR)/Libs $(INSTALLDIR)/Devs: | $(INSTALLDIR)
+	$(MKDIR) $@
+
 # Slow; for regular development on DCTelnet, "make DEBUG=yes docker-debug ibmcon install" is much faster.
-install: $(TARGET_EXE) ibmcon sshlib | $(INSTALLDIR)
+install: $(TARGET_EXE) xemviewdata ibmcon sshlib | $(INSTALLDIR)/Libs $(INSTALLDIR)/Devs
 	@echo "------------- $@ $^ --------------------"
-	cp $(TARGET_EXE) $(INSTALLDIR)
-	cp sshlib/build/68000/ssh.library  $(INSTALLDIR)/Libs/ssh.library
-	cp ../ibmcon/ibmcon.device $(INSTALLDIR)/Devs
+	$(CP) $(TARGET_EXE) $(INSTALLDIR)/$(TARGET)
+	$(CP) sshlib/build/68000/ssh.library  $(INSTALLDIR)/Libs/ssh.library
+	$(CP) third_party/xemviewdata/build/xemviewdata.library $(INSTALLDIR)/Libs
+	$(CP) ../ibmcon/ibmcon.device $(INSTALLDIR)/Devs
 
 clean: 68000_clean 68020_clean
 
 allclean:
 	$(MAKE) DEBUG=no clean
 	$(MAKE) DEBUG=yes clean
+#	TODO : clean ibmcon
+	$(MAKE) -C sshlib                   clean
+	$(MAKE) -C third_party/xemviewdata  clean
 
 68000_clean:
 	$(MAKE) CPU=68000 clean_cpu
