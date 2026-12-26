@@ -107,6 +107,23 @@ void Vt_CopperPalette(const UWORD ansi[16], UWORD rgb12[256], UBYTE canon[256])
     }
 }
 
+/* The cell's copper pen that shows first, its background before its text
+ * (text only when lit), into row->first: TRUE when the cell has one. */
+static BOOL FirstPen(struct CaRow *row, UBYTE fg, UBYTE bg, BOOL lit)
+{
+    WORD i;
+
+    for (i = 0; i < row->n; i++)
+        if (row->col[i] == bg)
+            break;
+    if (i == row->n && lit)
+        for (i = 0; i < row->n; i++)
+            if (row->col[i] == fg)
+                break;
+    row->first = (UBYTE)(i < row->n ? i : 0);
+    return i < row->n;
+}
+
 void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
                    const UBYTE canon[256], const UBYTE exact[256], WORD k,
                    struct CaRow *row)
@@ -140,6 +157,14 @@ void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
     ca_assign(cnt, NULL, nUsed, k, row);
     for (i = 0; i < row->n; i++)
         row->col[i] = used[row->col[i]];
+    for (i = 0; i < n; i++)
+    {
+        vt_color fg, bg;
+        BOOL lit = CellColours(t, cells[i], steady, &fg, &bg);
+
+        if (FirstPen(row, canon[Vt_ColourIndex(fg)], canon[Vt_ColourIndex(bg)], lit))
+            break;
+    }
 }
 
 static WORD Distance12(UWORD a, UWORD b)
@@ -173,9 +198,9 @@ UBYTE Vt_NearestPen(const UWORD *shown, WORD n, UWORD rgb12, WORD not)
 #define CONSOLE_REVERSE   0x20
 #define CONSOLE_BLINK     0x40
 
-BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, UBYTE *fg, UBYTE *bg)
+BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, BOOL selected, UBYTE *fg, UBYTE *bg)
 {
-    BOOL reverse = (cell[3] & CONSOLE_REVERSE) != 0;
+    BOOL reverse = ((cell[3] & CONSOLE_REVERSE) != 0) != selected;
 
     *fg = cell[reverse ? 2 : 1] & 15;
     *bg = cell[reverse ? 1 : 2] & 15;
@@ -200,7 +225,7 @@ void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256
             a1 = cells[1];
             a2 = cells[2];
             a3 = cells[3];
-            ours = Vt_ConsoleCell(cells, ice, &fg, &bg);
+            ours = Vt_ConsoleCell(cells, ice, FALSE, &fg, &bg);
             text = &cnt[canon[fg]];
             paper = &cnt[canon[bg]];
         }
@@ -210,6 +235,19 @@ void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256
         if (cells[0] != ' ' || (a3 & CONSOLE_UNDERLINE))
             ++*text;
     }
+}
+
+void Vt_ConsoleFirst(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
+                     struct CaRow *row)
+{
+    UBYTE fg, bg;
+    WORD i;
+
+    row->first = 0;
+    for (i = 0; i < n; i++, cells += 4)
+        if (Vt_ConsoleCell(cells, ice, FALSE, &fg, &bg)
+            && FirstPen(row, canon[fg], canon[bg], cells[0] != ' ' || (cells[3] & CONSOLE_UNDERLINE)))
+            break;
 }
 
 void Vt_KeepCopperPens(struct CaRow *row, const WORD pen[], const UBYTE *pens)

@@ -58,8 +58,10 @@ static BOOL IbmconDamage(void)
 }
 
 // The n cells of row y (from 0) in its copper colours: every one (whole), else
-// those ibmcon's own pens are wrong for, and cell force (-1: none).
-static void IbmconCopperRow(WORD y, const UBYTE *cells, WORD n, BOOL whole, WORD force)
+// those ibmcon's own pens are wrong for, cell force (-1: none) and the cells
+// selFrom..selTo-1, which are drawn selected (their colours swapped) if selected.
+static void IbmconCopperRow(WORD y, const UBYTE *cells, WORD n, BOOL whole, WORD force,
+                            WORD selFrom, WORD selTo, BOOL selected)
 {
     char text[SCREENFONT_MAX_COLS];
     struct RastPort rp = *win->RPort;
@@ -69,7 +71,7 @@ static void IbmconCopperRow(WORD y, const UBYTE *cells, WORD n, BOOL whole, WORD
     ULONG look = 0xFF000000UL, now;     // the colours and flags of the cell before; none yet
     UBYTE f = 0, b = 0, s = 0, f0 = 0, b0 = 0, s0 = 0;
     BOOL ours = FALSE, other = FALSE;   // DCTelnet's to draw; to draw in any case
-    BOOL draw;
+    BOOL draw, span;
 
     VtRowColoursBegin(y, ibmconPens[0]);
     if (vtRowN && ibmconPairAge != vtRowPenAge)
@@ -87,13 +89,14 @@ static void IbmconCopperRow(WORD y, const UBYTE *cells, WORD n, BOOL whole, WORD
         {
             // a cell with its neighbour's colours and flags has its pens too. One
             // compare for the three bytes: the cells start at an even address.
-            now = *(const ULONG *)cell & 0x00FFFFFFUL;
+            span = x >= selFrom && x < selTo;
+            now = (*(const ULONG *)cell & 0x00FFFFFFUL) | (span ? 0x01000000UL : 0);
             if (now != look)
             {
                 UBYTE fg, bg;
 
                 look = now;
-                ours = Vt_ConsoleCell(cell, ibmconIce, &fg, &bg);
+                ours = Vt_ConsoleCell(cell, ibmconIce, span && selected, &fg, &bg);
                 if (ours && vtRowN)
                 {
                     UBYTE *pair = ibmconPair[fg << 4 | bg];
@@ -117,7 +120,7 @@ static void IbmconCopperRow(WORD y, const UBYTE *cells, WORD n, BOOL whole, WORD
                     b = pen >= 0 ? (UBYTE)pen : ibmconPens[bg];
                 }
                 s = cell[3] & IBMCON_STYLES;
-                other = ours && (whole || f != ibmconPens[fg] || b != ibmconPens[bg]);
+                other = ours && (whole || span || f != ibmconPens[fg] || b != ibmconPens[bg]);
             }
             draw = other || (ours && x == force);
             if (ours && x == cursor)
@@ -209,6 +212,8 @@ static void IbmconCopperRows(WORD force, WORD forceY)
             for (i = 0; i < colours->n; i++)
                 pen[i] = ca_pen(vtCopper, y, colours->col[i]);
             Vt_KeepCopperPens(colours, pen, ca_pens(vtCopper));
+            Vt_ConsoleFirst((UBYTE *)((struct IbmconRow *)p + 1), ((struct IbmconRow *)p)->n, ibmconIce,
+                            vtCanon, colours);
             if (ca_row(vtCopper, y, colours, vtCopperRgb))
                 ibmconDrawn.row[y] = IBMCON_ROW_WHOLE;
             p += stride;
@@ -219,7 +224,7 @@ static void IbmconCopperRows(WORD force, WORD forceY)
             struct IbmconRow *r = (struct IbmconRow *)p;
 
             IbmconCopperRow(y, (UBYTE *)(r + 1), r->n, ibmconDrawn.row[y] == IBMCON_ROW_WHOLE,
-                            y == forceY ? force : -1);
+                            y == forceY ? force : -1, 0, 0, FALSE);
             p += stride;
         }
     FreeVec(rows);
@@ -245,6 +250,27 @@ static BOOL IbmconCopperBegin(void)
         return FALSE;
     ibmconIce = (writeConsoleReq->io_Actual & IBMCON_MODE_ICE) != 0;
     return TRUE;
+}
+
+// Draws the cells of r selected or as they are, in each row's copper pens. A
+// COMPLEMENT fill would take pen p to pen p ^ 15, which the copper gives
+// another colour on every row: both of a cell's could show the same one.
+// shortcut: a blinking cell and the one under the cursor stay ibmcon's and show
+// unselected; drawing them would fight ibmcon's own redraws of them.
+static void IbmconCopperSelect(const struct ClipRange *r, BOOL selected)
+{
+    ULONG cellBytes = (ULONG)ibmconCols * 4;
+    UBYTE *cells;
+    UWORD row, from, to;
+
+    if (!IbmconCopperBegin() || !(cells = (UBYTE *)AllocVec(cellBytes, MEMF_ANY)))
+        return;
+    for (row = r->startRow; row <= r->endRow && row <= (UWORD)ibmconRows; row++)
+        if (Clip_RowSpan(r, row, (UWORD)ibmconCols, &from, &to)
+            && IbmconAsk(IBMCMD_READTEXT, cells, cellBytes, row))
+            IbmconCopperRow((WORD)(row - 1), cells, (WORD)(writeConsoleReq->io_Actual / 4), FALSE, -1,
+                            (WORD)(from - 1), (WORD)to, selected);
+    FreeVec(cells);
 }
 
 // The rows with copper colours (all: every row) again.

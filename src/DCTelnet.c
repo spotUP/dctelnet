@@ -4364,14 +4364,20 @@ static void SelectionCell(WORD mx, WORD my, UWORD *row, UWORD *col)
     if (*row > rows) *row = rows;
 }
 
-// Inverts the cells of r; twice restores them. On a copy of the window's
-// RastPort: ibmcon's blink timer draws on the window's own, from its task.
-static void SelectionInvert(const struct ClipRange *r)
+// Shows the cells of r selected (selected) or as they were. Without the copper
+// they are inverted, which twice restores. On a copy of the window's RastPort:
+// ibmcon's blink timer draws on the window's own, from its task.
+static void SelectionInvert(const struct ClipRange *r, BOOL selected)
 {
     struct RastPort rp = *win->RPort;
     UWORD xs = rp.Font->tf_XSize, ys = rp.Font->tf_YSize;
     UWORD cols, rows, row, from, to;
 
+    if (vtCopper && ibmconDamage)
+    {
+        IbmconCopperSelect(r, selected);
+        return;
+    }
     TerminalGrid(&cols, &rows);
     SetDrMd(&rp, COMPLEMENT);
     for (row = r->startRow; row <= r->endRow; row++)
@@ -4383,7 +4389,7 @@ static void SelectionInvert(const struct ClipRange *r)
 static void SelectionHide(void)
 {
     if (selShown && win)
-        SelectionInvert(&selShownRange);
+        SelectionInvert(&selShownRange, FALSE);
     selShown = FALSE;
 }
 
@@ -4494,7 +4500,7 @@ static void SelectionMove(WORD mx, WORD my)
     selCol = col;
     SelectionHide();
     Clip_Order(selDownRow, selDownCol, row, col, &r);
-    SelectionInvert(&r);
+    SelectionInvert(&r, TRUE);
     selShownRange = r;
     selShown = TRUE;
 }
@@ -6878,8 +6884,15 @@ BOOL OpenDisplay(void)
 
     // Another renderer: the built-in terminal's engine, kept over the
     // reopen (CloseConsoleDevice), and its text go.
+    // A console renderer's unit opens empty and the shadow was freed while the
+    // built-in renderer was up: its screen becomes the shadow first, so
+    // ShadowRestore() below replays it (ibmcon: the copper rows get their colours).
     if (!STATE_IS(APP_RENDERER_BUILTIN))
+    {
+        if (vtTerm && !Shadow_Term() && STATE_IS(APP_RENDERER_IBMCON_DEVICE | APP_RENDERER_CONSOLE_DEVICE))
+            Shadow_Adopt(vtTerm, STATE_IS(APP_RENDERER_IBMCON_DEVICE));
         VtClose();
+    }
 
     if (STATE_IS(APP_RENDERER_BUILTIN))
     {
