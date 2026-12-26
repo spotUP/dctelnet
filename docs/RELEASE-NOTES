@@ -16,6 +16,7 @@ Highlights
   needs the Amiga chipset and Kickstart 3.0, and a text row has room for 3
   or 4 extra colours.
 - ibmcon.device also shows the copper colours, on a 68020 or better.
+- ibmcon.device 1.14 reads the bright and the 256 colours.
 - The Connect requester takes user@host, host:port and user@host:port.
 - In PETSCII sessions Send Username, Send Password, the login macro and
   ARexx send the codes of a C64 keyboard.

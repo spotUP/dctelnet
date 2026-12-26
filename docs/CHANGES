@@ -19,6 +19,9 @@ New Features:
   time for it. A text row has room for 3 or 4 extra colours.
 - ibmcon.device also shows the copper colours, on a 68020 or better. A
   68000 keeps the nearest pens.
+- ibmcon.device 1.14 reads the bright colours (SGR 90-97, 100-107) and
+  the 256 colours (38;5 and 48;5, as the nearest of the 16). 1.13 drew
+  them in white.
 - The built-in renderer also starts on screens of 4 and 8 colours
 - The Connect requester takes user@host, host:port and user@host:port
 - In PETSCII sessions Send Username, Send Password, the login macro and
