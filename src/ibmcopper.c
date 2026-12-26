@@ -212,6 +212,8 @@ static void IbmconCopperRows(WORD force, WORD forceY)
             for (i = 0; i < colours->n; i++)
                 pen[i] = ca_pen(vtCopper, y, colours->col[i]);
             Vt_KeepCopperPens(colours, pen, ca_pens(vtCopper));
+            Vt_ConsoleFirst((UBYTE *)((struct IbmconRow *)p + 1), ((struct IbmconRow *)p)->n, ibmconIce,
+                            vtCanon, colours);
             if (ca_row(vtCopper, y, colours, vtCopperRgb))
                 ibmconDrawn.row[y] = IBMCON_ROW_WHOLE;
             p += stride;

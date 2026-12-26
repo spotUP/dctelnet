@@ -108,6 +108,7 @@ static void test_a_row_of_256_colours_on_4_pens(void)
         Vt_RowColours(t, c, n, TRUE, canon, exact, 3, &row);
         assert(row.n == 3);
         assert(row.col[0] == 21 && row.col[1] == 196 && row.col[2] == 46);  /* 6, 4 and 2; dark green 1 */
+        assert(row.first == 1);     /* the first column's text: 196 (copper first-pen, rig 6 run 3) */
     }
     vt_free(t);
 
@@ -151,6 +152,33 @@ static void test_ibmcon_cells_for_the_copper(void)
     assert(Vt_ConsoleCell(cells + 12, FALSE, FALSE, &fg, &bg) && fg == 1 && bg == 12);
     assert(!Vt_ConsoleCell(cells + 16, FALSE, FALSE, &fg, &bg));
     assert(Vt_ConsoleCell(cells + 16, TRUE, FALSE, &fg, &bg) && fg == 3 && bg == 5);
+}
+
+/* rig 6 run 3 (LeftEdge 40): the first glyph showed its pen's stock colour when the row's first coloured column sat on
+ * a pen loaded after the others. The copper loads row.first first. */
+static void test_the_first_coloured_column_names_the_pen_loaded_first(void)
+{
+    static const UBYTE plain[] = {
+        ' ', 7, 0, 0,           /* nothing coloured: grey on black, no copper colour */
+        'p', 2, 0, 0,           /* the first coloured column: text 2 */
+        'l', 5, 0, 0
+    }, paper[] = {
+        ' ', 2, 5, 0,           /* a space: its background 5 shows, its text does not */
+        'x', 2, 0, 0
+    };
+    UBYTE canon[256];
+    struct CaRow row = { 2, { 5, 2 }, 0 };
+    int i;
+
+    for (i = 0; i < 256; i++)
+        canon[i] = (UBYTE)i;
+    Vt_ConsoleFirst(plain, 3, FALSE, canon, &row);
+    assert(row.first == 1);
+    Vt_ConsoleFirst(paper, 2, FALSE, canon, &row);
+    assert(row.first == 0);
+    row.n = 0;
+    Vt_ConsoleFirst(plain, 3, FALSE, canon, &row);
+    assert(row.first == 0);     /* no copper colour: pen 0 */
 }
 
 /* COPPER-SELECTION: a selected cell shows its own two colours swapped, in the
@@ -214,6 +242,7 @@ int main(void)
     test_a_row_keeps_the_pens_of_its_colours();
     test_a_selected_cell_swaps_its_colours_on_a_copper_row();
     test_ibmcon_cells_for_the_copper();
+    test_the_first_coloured_column_names_the_pen_loaded_first();
     test_a_row_of_256_colours_on_4_pens();
     test_count_pens_for_the_copper();
     test_xterm_table_matches_the_engine();
