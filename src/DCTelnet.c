@@ -6878,8 +6878,15 @@ BOOL OpenDisplay(void)
 
     // Another renderer: the built-in terminal's engine, kept over the
     // reopen (CloseConsoleDevice), and its text go.
+    // A console renderer's unit opens empty and the shadow was freed while the
+    // built-in renderer was up: its screen becomes the shadow first, so
+    // ShadowRestore() below replays it (ibmcon: the copper rows get their colours).
     if (!STATE_IS(APP_RENDERER_BUILTIN))
+    {
+        if (vtTerm && !Shadow_Term() && STATE_IS(APP_RENDERER_IBMCON_DEVICE | APP_RENDERER_CONSOLE_DEVICE))
+            Shadow_Adopt(vtTerm, STATE_IS(APP_RENDERER_IBMCON_DEVICE));
         VtClose();
+    }
 
     if (STATE_IS(APP_RENDERER_BUILTIN))
     {

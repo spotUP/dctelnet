@@ -302,8 +302,47 @@ static void test_the_replay_ends_with_the_pen_the_bbs_last_set(void)
     }
 }
 
+/* Built-in, then ibmcon (x2-copper-a1200-fix.md, Evidence step 3): the new
+ * unit showed nothing coloured until the host sent the page again, because
+ * the shadow is freed while the built-in renderer is up. The built-in
+ * engine's screen is handed over and replayed; nothing goes to the BBS. */
+static long builtinReplies;
+
+static void BuiltinReply(void *user, const vt_u8 *buf, long len)
+{
+    builtinReplies += len;
+}
+
+static void test_switching_built_in_to_ibmcon_replays_the_coloured_screen(void)
+{
+    static struct Sink s;
+    vt_callbacks cb;
+    vt_term *builtin, *shown;
+
+    memset(&cb, 0, sizeof(cb));
+    cb.reply = BuiltinReply;
+    builtin = vt_new(80, 25, 200, &cb, NULL);      /* the built-in engine: scrollback, replies to the BBS */
+    assert(builtin);
+    vt_set_personality(builtin, VT_PCANSI);
+    vt_write(builtin, (const vt_u8 *)fixture, (long)sizeof(fixture) - 1);
+    builtinReplies = 0;
+
+    Shadow_Close();
+    assert(!Shadow_DisplayOpened(ROUTE_BUILTIN, 80, 25, SinkWrite, &s) && !Shadow_Term());
+    assert(Shadow_Adopt(builtin, TRUE));            /* OpenDisplay, before VtClose */
+    s.len = 0; s.calls = 0;
+    assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, SinkWrite, &s));
+    assert(builtinReplies == 0);
+    shown = Replayed(&s, TRUE, 80, 25);
+    assert_same_screen(builtin, shown, TRUE);
+    vt_free(shown);
+    vt_free(builtin);
+    Shadow_Close();
+}
+
 int main(void)
 {
+    test_switching_built_in_to_ibmcon_replays_the_coloured_screen();
     test_the_replayed_screen_matches_cell_for_cell_ibmcon();
     test_the_replayed_screen_matches_cell_for_cell_console_device();
     test_an_empty_screen_replays_nothing();

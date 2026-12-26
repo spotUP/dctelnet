@@ -37,6 +37,12 @@ BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
                           ShadowWriteFn write, void *user);
 
 /* The program ends: the engine goes. */
+/* The built-in renderer is left for a console renderer: its engine's screen
+ * (cells and cursor) becomes the shadow in that renderer's dialect, so the
+ * next Shadow_DisplayOpened() replays it. src is only read: no probe, whose
+ * reply would reach the BBS, is written to it. */
+BOOL Shadow_Adopt(vt_term *src, BOOL cp437);
+
 void Shadow_Close(void);
 
 /* A shadow engine: cols x rows, no scrollback, the amiga (console.device) or

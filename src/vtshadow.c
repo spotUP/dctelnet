@@ -147,11 +147,14 @@ static size_t PenSgr(vt_term *t, char *out)
     return Ansi_PutSgr(((ULONG)fg << 16) | ((ULONG)bg << 8) | flags, FALSE, out);
 }
 
-long Shadow_Serialize(vt_term *t, BOOL cp437, ShadowWriteFn write, void *user)
+/* probe: ask t for its autowrap mode and pen (DECRQM, DECRQSS). Off for an
+ * engine whose replies go to the BBS: autowrap is then taken as on, the pen
+ * as the default. */
+static long SerializeScreen(vt_term *t, BOOL cp437, BOOL probe, ShadowWriteFn write, void *user)
 {
     static const char head[] = "\033[?7l\033[0m\033[H\033[J";
     int cols = vt_cols(t), rows = vt_rows(t), x, y, cx, cy;
-    BOOL wrap = AutowrapOn(t), started = FALSE;
+    BOOL wrap = probe ? AutowrapOn(t) : TRUE, started = FALSE;
     ULONG attr = ANSI_ATTR_RESET;
     UBYTE *cells = (UBYTE *)malloc((size_t)cols * 4);
     char *buf = (char *)malloc((size_t)cols * 24 + 32);
@@ -203,7 +206,8 @@ long Shadow_Serialize(vt_term *t, BOOL cp437, ShadowWriteFn write, void *user)
             total += (long)sizeof(head) - 1;
         }
         m = sprintf(tail, "\033[0m\033[%d;%dH%s", cy + 1, cx + 1, wrap ? "\033[?7h" : "");
-        m += (int)PenSgr(t, tail + m);      /* last: the BBS's pen holds again */
+        if (probe)
+            m += (int)PenSgr(t, tail + m);  /* last: the BBS's pen holds again */
         write(user, tail, m);
         total += m;
     }
@@ -212,9 +216,24 @@ long Shadow_Serialize(vt_term *t, BOOL cp437, ShadowWriteFn write, void *user)
     return total;
 }
 
+long Shadow_Serialize(vt_term *t, BOOL cp437, ShadowWriteFn write, void *user)
+{
+    return SerializeScreen(t, cp437, TRUE, write, user);
+}
+
 static void FeedInto(void *user, const char *data, long len)
 {
     vt_write((vt_term *)user, (const vt_u8 *)data, len);
+}
+
+BOOL Shadow_Adopt(vt_term *src, BOOL cp437)
+{
+    Shadow_Close();
+    shadow = Shadow_NewTerm(vt_cols(src), vt_rows(src), cp437);
+    shadowCp437 = cp437;
+    if (shadow)
+        SerializeScreen(src, cp437, FALSE, FeedInto, shadow);
+    return shadow != NULL;
 }
 
 BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
