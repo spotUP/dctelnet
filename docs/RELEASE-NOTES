@@ -29,6 +29,8 @@ Known limits
 - Pictures are less exact on a 16-colour screen without free pens, and
   8-bit screens dither pictures of more than 255 colours.
 - The drawing speed of RIPscrip on a 68000 has not been measured.
+- With ibmcon.device a 256-colour text colour shows as the nearest of the
+  16 colours, and 24-bit text colours are left out.
 
 The full list of changes is in the Docs drawer (CHANGES) and in the
 History node of DCTelnet.guide.
