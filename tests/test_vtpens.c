@@ -148,9 +148,38 @@ static void test_ibmcon_cells_for_the_copper(void)
     Vt_ConsoleCount(cells, 6, TRUE, canon, cnt);
     assert(cnt[3] == 1 && cnt[5] == 2);
 
-    assert(Vt_ConsoleCell(cells + 12, FALSE, &fg, &bg) && fg == 1 && bg == 12);
-    assert(!Vt_ConsoleCell(cells + 16, FALSE, &fg, &bg));
-    assert(Vt_ConsoleCell(cells + 16, TRUE, &fg, &bg) && fg == 3 && bg == 5);
+    assert(Vt_ConsoleCell(cells + 12, FALSE, FALSE, &fg, &bg) && fg == 1 && bg == 12);
+    assert(!Vt_ConsoleCell(cells + 16, FALSE, FALSE, &fg, &bg));
+    assert(Vt_ConsoleCell(cells + 16, TRUE, FALSE, &fg, &bg) && fg == 3 && bg == 5);
+}
+
+/* COPPER-SELECTION: a selected cell shows its own two colours swapped, in the
+ * pens its copper row has for them. The old COMPLEMENT fill took pens 1 and 2
+ * to 14 and 13, which this row's copper made the same white: white on white. */
+static void test_a_selected_cell_swaps_its_colours_on_a_copper_row(void)
+{
+    static const UBYTE cell[4] = { 'B', 15, 4, 0 }, reversed[4] = { 'B', 15, 4, 0x20 };
+    UWORD shown[16], rgb12[256];
+    UBYTE cache[256], fg, bg, f, b;
+    int i;
+
+    for (i = 0; i < 16; i++)
+        shown[i] = 0x888;
+    shown[1] = 0xFFF;                   /* the copper's pens on this row */
+    shown[2] = 0x00A;
+    shown[13] = shown[14] = 0xFFF;      /* 2 ^ 15 and 1 ^ 15 */
+    for (i = 0; i < 256; i++)
+        rgb12[i] = 0x888;
+    rgb12[15] = 0xFFF;
+    rgb12[4] = 0x00A;
+    memset(cache, 0xFF, sizeof(cache));
+    assert(shown[1 ^ 15] == shown[2 ^ 15]);     /* what the complement showed */
+
+    assert(Vt_ConsoleCell(cell, FALSE, TRUE, &fg, &bg) && fg == 4 && bg == 15);
+    Vt_RowPens(shown, 16, rgb12, cache, fg, bg, &f, &b);
+    assert(f != b && shown[f] == 0x00A && shown[b] == 0xFFF);
+    assert(Vt_ConsoleCell(cell, FALSE, FALSE, &fg, &bg) && fg == 15 && bg == 4);
+    assert(Vt_ConsoleCell(reversed, FALSE, TRUE, &fg, &bg) && fg == 15 && bg == 4);
 }
 
 static void test_a_row_keeps_the_pens_of_its_colours(void)
@@ -183,6 +212,7 @@ int main(void)
 {
     test_a_row_with_the_same_colours_keeps_the_pens_found();
     test_a_row_keeps_the_pens_of_its_colours();
+    test_a_selected_cell_swaps_its_colours_on_a_copper_row();
     test_ibmcon_cells_for_the_copper();
     test_a_row_of_256_colours_on_4_pens();
     test_count_pens_for_the_copper();

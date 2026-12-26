@@ -173,9 +173,9 @@ UBYTE Vt_NearestPen(const UWORD *shown, WORD n, UWORD rgb12, WORD not)
 #define CONSOLE_REVERSE   0x20
 #define CONSOLE_BLINK     0x40
 
-BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, UBYTE *fg, UBYTE *bg)
+BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, BOOL selected, UBYTE *fg, UBYTE *bg)
 {
-    BOOL reverse = (cell[3] & CONSOLE_REVERSE) != 0;
+    BOOL reverse = ((cell[3] & CONSOLE_REVERSE) != 0) != selected;
 
     *fg = cell[reverse ? 2 : 1] & 15;
     *bg = cell[reverse ? 1 : 2] & 15;
@@ -200,7 +200,7 @@ void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256
             a1 = cells[1];
             a2 = cells[2];
             a3 = cells[3];
-            ours = Vt_ConsoleCell(cells, ice, &fg, &bg);
+            ours = Vt_ConsoleCell(cells, ice, FALSE, &fg, &bg);
             text = &cnt[canon[fg]];
             paper = &cnt[canon[bg]];
         }

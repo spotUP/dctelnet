@@ -38,9 +38,11 @@ void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
 
 /* A cell as ibmcon.device's READTEXT gives it (character, text colour,
  * background, flags; bold and bright backgrounds are in the colours already):
- * its colours as shown, reversed when it is reverse. FALSE: it blinks (never
+ * its colours as shown, reversed when it is reverse, and reversed (again) when
+ * it is selected: a selection swaps the cell's own two colours, so it stays
+ * readable when the copper gives each row other pens. FALSE: it blinks (never
  * with ice, bright backgrounds), and ibmcon draws it. */
-BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, UBYTE *fg, UBYTE *bg);
+BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, BOOL selected, UBYTE *fg, UBYTE *bg);
 
 /* Vt_CountPens() for n such cells, by canonical colour. */
 void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
