@@ -3529,7 +3529,10 @@ int main(int argc, char *argv[])
 
             // After the reopen, so the connect sees the entry's display settings.
             if (pendingConnect.active)
+            {
+                SetSignal(RexxSig(), RexxSig());    // the ARexx commands kept meanwhile
                 RunPendingConnect();
+            }
 
             // --replay: the RIP screen switch (if any) has settled, so the canvas is what it shows.
             if (replayPending && !shouldRestart && !shouldReopenConsole)
@@ -4285,12 +4288,14 @@ static void RexxMessages(void)
 {
     struct Message *msg;
 
-    if (!rexxPort)
-        return;
-    while ((msg = (struct Message *)RemHead(&rexxHeld)) != NULL)   // in the order they came
-        RexxCommand((struct RexxMsg *)msg);
-    while (rexxPort && (msg = GetMsg(rexxPort)))
+    // CONNECT is replied before the main loop connects. The script's next
+    // command waits until then: it found no connection and failed (RC 10).
+    // Iconified, nothing connects: the commands run.
+    while (rexxPort && !(pendingConnect.active && STATE_IS_NOT(APP_ICONIFIED)))
     {
+        if ((msg = (struct Message *)RemHead(&rexxHeld)) == NULL   // in the order they came
+            && (msg = GetMsg(rexxPort)) == NULL)
+            break;
         if (IsRexxMsg((struct RexxMsg *)msg))
             RexxCommand((struct RexxMsg *)msg);
         else
@@ -4324,6 +4329,20 @@ static void RexxMessagesWhileConnecting(void)
             isConnectionAborted = CONNECT_ABORTED;  // as the Abort button
         AddTail(&rexxHeld, &msg->mn_Node);
     }
+}
+
+// TRUE when a held command is a DISCONNECT or QUIT: another script sent it
+// during the last connect, and a CONNECT held before it is now running.
+static BOOL RexxStopIsHeld(void)
+{
+    struct Node *node;
+    struct RexxCmd cmd;
+
+    for (node = rexxHeld.lh_Head; node->ln_Succ; node = node->ln_Succ)
+        if (RexxCmd_Parse((char *)ARG0((struct RexxMsg *)node), &cmd)
+            && RexxCmd_WhileConnecting(cmd.verb) == REXX_STOP_AND_HOLD)
+            return TRUE;
+    return FALSE;
 }
 
 // ---- Mouse selection, the clipboard (ibmcon 1.11) --------------------------
@@ -5639,6 +5658,8 @@ static LONG ConnectServingRexx(void)
     else if ((err = Errno()) == EINPROGRESS)
     {
         isConnecting = TRUE;
+        if (rexxPort && RexxStopIsHeld())
+            isConnectionAborted = CONNECT_ABORTED;
         for (;;)
         {
             if (isConnectionAborted) { err = EINTR; break; }
@@ -5660,8 +5681,7 @@ static LONG ConnectServingRexx(void)
         isConnecting = FALSE;
     }
     IoctlSocket(tcpSocket, FIONBIO, (char *)&off);
-    if (rexxPort && rexxHeld.lh_TailPred != (struct Node *)&rexxHeld)
-        SetSignal(RexxSig(), RexxSig());        // the main loop runs the held ones next
+    SetSignal(RexxSig(), RexxSig());            // the main loop runs the held ones next
     return err;
 }
 
