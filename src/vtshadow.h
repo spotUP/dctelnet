@@ -12,7 +12,8 @@
  * (Ansi_ScreenRow, the Save Screen writer), the cursor last.
  *
  * The built-in renderer keeps its own engine (vtbuiltin.c) and has no
- * shadow; XEM has none either. */
+ * shadow: the screen moves over on a switch (Shadow_Adopt, Shadow_HandOver).
+ * XEM has none either. */
 #ifndef VTSHADOW_H
 #define VTSHADOW_H
 
@@ -42,6 +43,13 @@ BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
  * next Shadow_DisplayOpened() replays it. src is only read: no probe, whose
  * reply would reach the BBS, is written to it. */
 BOOL Shadow_Adopt(vt_term *src, BOOL cp437);
+
+/* The other way: a console renderer is left for the built-in one. The shadow's
+ * screen (cells, cursor, pen) is drawn into dst, the new built-in engine,
+ * before Shadow_DisplayOpened(ROUTE_BUILTIN) frees the shadow. dst's character
+ * set must read the shadow's bytes as the font shows them. FALSE when there is
+ * no shadow or nothing on it. */
+BOOL Shadow_HandOver(vt_term *dst);
 
 void Shadow_Close(void);
 

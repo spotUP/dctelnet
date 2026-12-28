@@ -340,8 +340,64 @@ static void test_switching_built_in_to_ibmcon_replays_the_coloured_screen(void)
     Shadow_Close();
 }
 
+/* ibmcon (or console.device), then Built-in, then back: the page was empty in
+ * Built-in and stayed empty after it, because the shadow was freed without its
+ * screen going to the new built-in engine. */
+static void test_switching_to_built_in_and_back_keeps_the_page(void)
+{
+    static struct Sink s;
+    int k;
+
+    for (k = 0; k < 2; k++)
+    {
+        BOOL cp437 = k == 0;
+        enum RendererRoute route = cp437 ? ROUTE_IBMCON : ROUTE_CONSOLE;
+        vt_callbacks cb;
+        vt_term *builtin, *shown, *ref = Shadow_NewTerm(80, 25, cp437);
+        static const char off[] = "\033[?7l";       /* round_trip: console.device wraps at once */
+
+        memset(&cb, 0, sizeof(cb));
+        cb.reply = BuiltinReply;
+        Shadow_Close();
+        Shadow_DisplayOpened(route, 80, 25, SinkWrite, &s);
+        Shadow_Feed((const UBYTE *)off, (long)sizeof(off) - 1);
+        Shadow_Feed((const UBYTE *)fixture, (long)sizeof(fixture) - 1);
+        vt_write(ref, (const vt_u8 *)off, (long)sizeof(off) - 1);
+        vt_write(ref, (const vt_u8 *)fixture, (long)sizeof(fixture) - 1);
+
+        builtin = vt_new(80, 25, 200, &cb, NULL);
+        vt_set_personality(builtin, VT_PCANSI);
+        if (!cp437)
+        {                                           /* VtTakeShadow, a Latin-1 site and an Amiga font: */
+            vt_set_personality(builtin, VT_XTERM);  /* a BBS site (pcansi) is always read as CP437 */
+            vt_set_charset(builtin, VT_CS_LATIN1);
+        }
+        builtinReplies = 0;
+        assert(Shadow_HandOver(builtin));           /* VtOpen, before the shadow goes */
+        assert(!Shadow_DisplayOpened(ROUTE_BUILTIN, 80, 25, SinkWrite, &s));
+        assert(!Shadow_Term() && builtinReplies == 0);
+        assert_same_screen(ref, builtin, cp437);
+
+        assert(Shadow_Adopt(builtin, cp437));       /* and back */
+        s.len = 0; s.calls = 0;
+        assert(Shadow_DisplayOpened(route, 80, 25, SinkWrite, &s));
+        shown = Replayed(&s, cp437, 80, 25);
+        assert_same_screen(ref, shown, cp437);
+        vt_free(shown);
+
+        Shadow_Close();                             /* a first start: nothing to take */
+        assert(!Shadow_HandOver(builtin));
+        Shadow_DisplayOpened(route, 80, 25, SinkWrite, &s);
+        assert(!Shadow_HandOver(builtin));          /* an empty screen: the welcome text shows */
+        Shadow_Close();
+        vt_free(builtin);
+        vt_free(ref);
+    }
+}
+
 int main(void)
 {
+    test_switching_to_built_in_and_back_keeps_the_page();
     test_switching_built_in_to_ibmcon_replays_the_coloured_screen();
     test_the_replayed_screen_matches_cell_for_cell_ibmcon();
     test_the_replayed_screen_matches_cell_for_cell_console_device();

@@ -236,6 +236,14 @@ BOOL Shadow_Adopt(vt_term *src, BOOL cp437)
     return shadow != NULL;
 }
 
+BOOL Shadow_HandOver(vt_term *dst)
+{
+    if (!shadow)
+        return FALSE;
+    vt_resize(shadow, vt_cols(dst), vt_rows(dst));
+    return Shadow_Serialize(shadow, shadowCp437, FeedInto, dst) > 0;
+}
+
 BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
                           ShadowWriteFn write, void *user)
 {
@@ -245,7 +253,7 @@ BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
         return FALSE;               /* iconified: nothing is shown, the shadow keeps going */
     if (route != ROUTE_CONSOLE && route != ROUTE_IBMCON)
     {
-        Shadow_Close();             /* the built-in renderer keeps its own engine */
+        Shadow_Close();             /* the built-in engine took its screen (Shadow_HandOver) */
         return FALSE;
     }
     if (!shadow)
