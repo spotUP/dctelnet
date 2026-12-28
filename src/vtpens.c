@@ -1,5 +1,6 @@
 /* src/vtpens.c -- see vtpens.h. */
 #include <stddef.h>
+#include <string.h>
 #include "vtpens.h"
 
 ULONG Vt_Xterm256Rgb(int index)
@@ -107,21 +108,27 @@ void Vt_CopperPalette(const UWORD ansi[16], UWORD rgb12[256], UBYTE canon[256])
     }
 }
 
-/* The cell's copper pen that shows first, its background before its text
- * (text only when lit), into row->first: TRUE when the cell has one. */
-static BOOL FirstPen(struct CaRow *row, UBYTE fg, UBYTE bg, BOOL lit)
-{
-    WORD i;
+/* Cells looked at for row->load: the copper's last load lands CA_MAXK - 1
+ * MOVEs of 16 hires pixels into the text at most, before column 16. */
+#define VT_LOAD_CELLS (2 * CA_MAXK)
 
-    for (i = 0; i < row->n; i++)
-        if (row->col[i] == bg)
-            break;
-    if (i == row->n && lit)
+/* The cell's copper pens, its background before its text (text only when
+ * lit), into row->load behind the *got there, once each: TRUE when every pen
+ * of the row is there. */
+static BOOL LoadPens(struct CaRow *row, WORD *got, UBYTE fg, UBYTE bg, BOOL lit)
+{
+    WORD part, i, j;
+
+    for (part = 0; part < (lit ? 2 : 1); part++)
         for (i = 0; i < row->n; i++)
-            if (row->col[i] == fg)
-                break;
-    row->first = (UBYTE)(i < row->n ? i : 0);
-    return i < row->n;
+            if (row->col[i] == (part ? fg : bg))
+            {
+                for (j = 0; j < *got && row->load[j] != i; j++)
+                    ;
+                if (j == *got)
+                    row->load[(*got)++] = (UBYTE)i;
+            }
+    return *got == row->n;
 }
 
 void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
@@ -131,7 +138,7 @@ void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
     static UWORD weight[256];           /* all 0 between calls */
     UBYTE used[256];
     UWORD cnt[256];
-    WORD i, nUsed = 0;
+    WORD i, nUsed = 0, got = 0;
 
     for (i = 0; i < n; i++)
     {
@@ -157,12 +164,12 @@ void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
     ca_assign(cnt, NULL, nUsed, k, row);
     for (i = 0; i < row->n; i++)
         row->col[i] = used[row->col[i]];
-    for (i = 0; i < n; i++)
+    for (i = 0; i < n && i < VT_LOAD_CELLS; i++)
     {
         vt_color fg, bg;
         BOOL lit = CellColours(t, cells[i], steady, &fg, &bg);
 
-        if (FirstPen(row, canon[Vt_ColourIndex(fg)], canon[Vt_ColourIndex(bg)], lit))
+        if (LoadPens(row, &got, canon[Vt_ColourIndex(fg)], canon[Vt_ColourIndex(bg)], lit))
             break;
     }
 }
@@ -237,16 +244,16 @@ void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256
     }
 }
 
-void Vt_ConsoleFirst(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
-                     struct CaRow *row)
+void Vt_ConsoleLoadOrder(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
+                         struct CaRow *row)
 {
     UBYTE fg, bg;
-    WORD i;
+    WORD i, got = 0;
 
-    row->first = 0;
-    for (i = 0; i < n; i++, cells += 4)
+    memset(row->load, 0, sizeof(row->load));
+    for (i = 0; i < n && i < VT_LOAD_CELLS; i++, cells += 4)
         if (Vt_ConsoleCell(cells, ice, FALSE, &fg, &bg)
-            && FirstPen(row, canon[fg], canon[bg], cells[0] != ' ' || (cells[3] & CONSOLE_UNDERLINE)))
+            && LoadPens(row, &got, canon[fg], canon[bg], cells[0] != ' ' || (cells[3] & CONSOLE_UNDERLINE)))
             break;
 }
 

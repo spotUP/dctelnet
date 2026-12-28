@@ -48,11 +48,11 @@ BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, BOOL selected, UBYTE *fg, UBY
 void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
                      UWORD cnt[16]);
 
-/* row->first for n such cells: the row's pen whose colour the first coloured
- * column shows (its background, else its lit text), 0 when none; the copper
- * loads that pen first, so it lands by the text's first pixel (rig 6 run 3). */
-void Vt_ConsoleFirst(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
-                     struct CaRow *row);
+/* row->load for n such cells: the row's pens in the order its columns show
+ * their colours (a background before its lit text); the copper loads them in
+ * that order, so each lands before its first column (rig 6 runs 3 and 7). */
+void Vt_ConsoleLoadOrder(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
+                         struct CaRow *row);
 
 /* Colours a row keeps stay in their pens: pen[i] is the pen that shows row's
  * colour i now (-1: none), pens the copper's pens in ca_row()'s order. Ranked
