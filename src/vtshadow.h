@@ -57,7 +57,7 @@ void Shadow_Close(void);
  * pcansi (ibmcon, cp437) personality, music off, replies dropped. */
 vt_term *Shadow_NewTerm(int cols, int rows, BOOL cp437);
 
-/* The live engine (tests), NULL without one. */
+/* The live engine, NULL without one. */
 vt_term *Shadow_Term(void);
 
 /* t's screen as an escape stream that draws it on an empty console: wrap off,

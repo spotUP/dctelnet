@@ -1799,6 +1799,8 @@ static BOOL VtTakeShadow(void)
 {
     BOOL kept;
 
+    if (!Shadow_Term())
+        return FALSE;           /* nothing to take over: no draw, no cursor yet */
     VtSyncCursor();
     vt_set_charset(vtTerm, vtGlyphEnc == VT_ENC_CP437 ? VT_CS_CP437 : VT_CS_LATIN1);
     VtParseBegin();
