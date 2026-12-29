@@ -6890,7 +6890,7 @@ BOOL OpenDisplay(void)
     if (!STATE_IS(APP_RENDERER_BUILTIN))
     {
         if (vtTerm && !Shadow_Term() && STATE_IS(APP_RENDERER_IBMCON_DEVICE | APP_RENDERER_CONSOLE_DEVICE))
-            Shadow_Adopt(vtTerm, STATE_IS(APP_RENDERER_IBMCON_DEVICE));
+            Shadow_Adopt(vtTerm, vtGlyphEnc == VT_ENC_CP437, STATE_IS(APP_RENDERER_IBMCON_DEVICE));
         VtClose();
     }
 

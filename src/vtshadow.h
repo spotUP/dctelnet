@@ -39,10 +39,11 @@ BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
 
 /* The program ends: the engine goes. */
 /* The built-in renderer is left for a console renderer: its engine's screen
- * (cells and cursor) becomes the shadow in that renderer's dialect, so the
- * next Shadow_DisplayOpened() replays it. src is only read: no probe, whose
- * reply would reach the BBS, is written to it. */
-BOOL Shadow_Adopt(vt_term *src, BOOL cp437);
+ * (cells and cursor) becomes the shadow in that renderer's dialect (cp437:
+ * ibmcon), so the next Shadow_DisplayOpened() replays it. src is only read: no probe, whose
+ * reply would reach the BBS, is written to it. srcCp437: src draws its
+ * characters with a CP437 font, so they go over as CP437 bytes, else Latin-1. */
+BOOL Shadow_Adopt(vt_term *src, BOOL srcCp437, BOOL cp437);
 
 /* The other way: a console renderer is left for the built-in one. The shadow's
  * screen (cells, cursor, pen) is drawn into dst, the new built-in engine,

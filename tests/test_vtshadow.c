@@ -329,7 +329,7 @@ static void test_switching_built_in_to_ibmcon_replays_the_coloured_screen(void)
 
     Shadow_Close();
     assert(!Shadow_DisplayOpened(ROUTE_BUILTIN, 80, 25, SinkWrite, &s) && !Shadow_Term());
-    assert(Shadow_Adopt(builtin, TRUE));            /* OpenDisplay, before VtClose */
+    assert(Shadow_Adopt(builtin, TRUE, TRUE));            /* OpenDisplay, before VtClose */
     s.len = 0; s.calls = 0;
     assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, SinkWrite, &s));
     assert(builtinReplies == 0);
@@ -378,7 +378,7 @@ static void test_switching_to_built_in_and_back_keeps_the_page(void)
         assert(!Shadow_Term() && builtinReplies == 0);
         assert_same_screen(ref, builtin, cp437);
 
-        assert(Shadow_Adopt(builtin, cp437));       /* and back */
+        assert(Shadow_Adopt(builtin, cp437, cp437));       /* and back */
         s.len = 0; s.calls = 0;
         assert(Shadow_DisplayOpened(route, 80, 25, SinkWrite, &s));
         shown = Replayed(&s, cp437, 80, 25);
@@ -395,8 +395,55 @@ static void test_switching_to_built_in_and_back_keeps_the_page(void)
     }
 }
 
+/* A CP437 page to console.device, from Built-in and from ibmcon: it gets the
+ * bytes the host sent, whose glyphs the font has. The page's 0x80-0x9F are
+ * control codes there (0x84, 0x85, 0x8D move the cursor): '?' instead. */
+static void test_a_cp437_page_moves_to_console_device_as_its_bytes(void)
+{
+    static struct Sink s;
+    static const char page[] = "\033[2J\033[H\xb0\xb1\xb2\xdb\xc9\xcd\xbb\xe1|\x84\x85\x8d" "end\r\nnext";
+    static const char want[] = "\xb0\xb1\xb2\xdb\xc9\xcd\xbb\xe1|???end";
+    int k, x;
+
+    for (k = 0; k < 2; k++)
+    {
+        vt_term *shown;
+
+        Shadow_Close();
+        if (k == 0)
+        {
+            vt_term *builtin = Fed(TRUE, page, (long)sizeof(page) - 1);
+
+            assert(Shadow_Adopt(builtin, TRUE, FALSE));
+            vt_free(builtin);
+        }
+        else
+        {
+            Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, SinkWrite, &s);
+            Shadow_Feed((const UBYTE *)page, (long)sizeof(page) - 1);
+        }
+        s.len = 0; s.calls = 0;
+        assert(Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, SinkWrite, &s));
+        shown = Replayed(&s, FALSE, 80, 25);
+        for (x = 0; x < (int)sizeof(want) - 1; x++)
+        {
+            UBYTE got = CellChar(shown, x, 0, FALSE);
+
+            if (got != (UBYTE)want[x])
+            {
+                fprintf(stderr, "cp437 page, way %d, column %d: %02x, not %02x\n", k, x, got, (UBYTE)want[x]);
+                assert(0);
+            }
+        }
+        assert(CellChar(shown, 0, 1, FALSE) == 'n');
+        vt_free(shown);
+        Shadow_Close();
+    }
+}
+
 int main(void)
 {
+    test_a_cp437_page_moves_to_console_device_as_its_bytes();
     test_switching_to_built_in_and_back_keeps_the_page();
     test_switching_built_in_to_ibmcon_replays_the_coloured_screen();
     test_the_replayed_screen_matches_cell_for_cell_ibmcon();

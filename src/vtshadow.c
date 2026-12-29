@@ -226,13 +226,28 @@ static void FeedInto(void *user, const char *data, long len)
     vt_write((vt_term *)user, (const vt_u8 *)data, len);
 }
 
-BOOL Shadow_Adopt(vt_term *src, BOOL cp437)
+/* Into console.device's dialect: 0x80-0x9F are control codes there and would
+ * move the rest of the row. The stream's own sequences are 7-bit, so such a
+ * byte is always a character. */
+static void FeedConsole(void *user, const char *data, long len)
+{
+    while (len-- > 0)
+    {
+        vt_u8 b = (vt_u8)*data++;
+
+        if (b >= 0x80 && b <= 0x9F)
+            b = '?';
+        vt_write((vt_term *)user, &b, 1);
+    }
+}
+
+BOOL Shadow_Adopt(vt_term *src, BOOL srcCp437, BOOL cp437)
 {
     Shadow_Close();
     shadow = Shadow_NewTerm(vt_cols(src), vt_rows(src), cp437);
     shadowCp437 = cp437;
     if (shadow)
-        SerializeScreen(src, cp437, FALSE, FeedInto, shadow);
+        SerializeScreen(src, srcCp437, FALSE, cp437 ? FeedInto : FeedConsole, shadow);
     return shadow != NULL;
 }
 
@@ -267,7 +282,7 @@ BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
         vt_term *next = Shadow_NewTerm(vt_cols(shadow), vt_rows(shadow), cp437);
 
         if (next)
-            Shadow_Serialize(shadow, shadowCp437, FeedInto, next);
+            Shadow_Serialize(shadow, shadowCp437, cp437 ? FeedInto : FeedConsole, next);
         vt_free(shadow);
         shadow = next;
         shadowCp437 = cp437;
