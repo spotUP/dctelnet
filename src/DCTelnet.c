@@ -5953,6 +5953,7 @@ static void OpenCopperColours(const UWORD colours[16])
     ObtainAnsiPens(colours, vtCopper && save ? ANSI_PENS_PAPER : ANSI_PENS_ALL);
     if (vtCopper)
     {
+        ca_may_move(vtCopper);  // 1-2 pixels, where the colours would show left of the window
         VtCopperPalette(colours);
         for (i = 0; i < 16 && save; i++)
             if (!(ANSI_PENS_PAPER >> i & 1))
