@@ -335,6 +335,7 @@ static BYTE  penTableError = 0;         // io_Error of IBMCMD_SETPENS (IOERR_NOC
 #define IBMCMD_SETPENS 0x7FE0          // ibmcon.device 1.5
 static const UWORD intuitionPens[] = { 0xFFFF };   // SA_Pens: Intuition's own UI pens
 static BOOL isConDeviceOpened = FALSE;
+static void IceToConsole(void);
 static struct IOStdReq *writeConsoleReq = NULL;
 static struct MsgPort  *writeConsoleMP  = NULL;
 struct Menu *mainMenuStrip;
@@ -1200,6 +1201,7 @@ BOOL BeginEntrySession(ULONG settingsId, const struct SiteSettings *entry)
         VtApplyPersonality();            // the Terminal Type of the site or the settings
         VtApplyRip();
     }
+    IceToConsole();
     SyncPetsciiDisplay();
     handBaseline = prefs;
     SyncMenuChecks();
@@ -1288,6 +1290,7 @@ void EndEntrySession(void)
         VtApplyPersonality();            // the Terminal Type of the site or the settings
         VtApplyRip();
     }
+    IceToConsole();
     SyncPetsciiDisplay();
     handBaseline = prefs;
     SyncMenuChecks();
@@ -1729,7 +1732,15 @@ static BOOL ShadowRestore(void)
     UWORD cols, rows;
 
     TerminalGrid(&cols, &rows);
-    return Shadow_DisplayOpened(Renderer_Route(prefs.State), cols, rows, ShadowWrite, NULL);
+    return Shadow_DisplayOpened(Renderer_Route(prefs.State), cols, rows, prefs.Blink == BLINK_ICE, ShadowWrite, NULL);
+}
+
+/* Terminal > iCE Colours to the open ibmcon.device (a newly opened one, now or
+ * with the reopen that waits, gets it from ShadowRestore). A host's own CSI ?33h/l holds until the next call. */
+static void IceToConsole(void)
+{
+    if (SelectionAvailable() && !shouldRestart && !shouldReopenConsole)
+        Shadow_SetIce(prefs.Blink == BLINK_ICE, ShadowWrite, NULL);
 }
 
 // The columns BBS art is drawn for in this font: 40 in the C64 fonts, 132
@@ -4383,14 +4394,20 @@ static void SelectionCell(WORD mx, WORD my, UWORD *row, UWORD *col)
     if (*row > rows) *row = rows;
 }
 
-// Inverts the cells of r; twice restores them. On a copy of the window's
-// RastPort: ibmcon's blink timer draws on the window's own, from its task.
-static void SelectionInvert(const struct ClipRange *r)
+// Shows the cells of r selected (selected) or as they were. Without the copper
+// they are inverted, which twice restores. On a copy of the window's RastPort:
+// ibmcon's blink timer draws on the window's own, from its task.
+static void SelectionInvert(const struct ClipRange *r, BOOL selected)
 {
     struct RastPort rp = *win->RPort;
     UWORD xs = rp.Font->tf_XSize, ys = rp.Font->tf_YSize;
     UWORD cols, rows, row, from, to;
 
+    if (vtCopper && ibmconDamage)
+    {
+        IbmconCopperSelect(r, selected);
+        return;
+    }
     TerminalGrid(&cols, &rows);
     SetDrMd(&rp, COMPLEMENT);
     for (row = r->startRow; row <= r->endRow; row++)
@@ -4402,7 +4419,7 @@ static void SelectionInvert(const struct ClipRange *r)
 static void SelectionHide(void)
 {
     if (selShown && win)
-        SelectionInvert(&selShownRange);
+        SelectionInvert(&selShownRange, FALSE);
     selShown = FALSE;
 }
 
@@ -4513,7 +4530,7 @@ static void SelectionMove(WORD mx, WORD my)
     selCol = col;
     SelectionHide();
     Clip_Order(selDownRow, selDownCol, row, col, &r);
-    SelectionInvert(&r);
+    SelectionInvert(&r, TRUE);
     selShownRange = r;
     selShown = TRUE;
 }
@@ -5145,6 +5162,7 @@ static void GetWindowMsg(struct Window *wwin)
 
                     case MENU_ICE_COLOURS:
                         prefs.Blink = (item->Flags & CHECKED) ? BLINK_ICE : BLINK_STEADY;
+                        IceToConsole();
                         VtRedraw();
                         break;
 
@@ -5967,6 +5985,7 @@ static void OpenCopperColours(const UWORD colours[16])
     ObtainAnsiPens(colours, vtCopper && save ? ANSI_PENS_PAPER : ANSI_PENS_ALL);
     if (vtCopper)
     {
+        ca_may_move(vtCopper);  // 1-2 pixels, where the colours would show left of the window
         VtCopperPalette(colours);
         for (i = 0; i < 16 && save; i++)
             if (!(ANSI_PENS_PAPER >> i & 1))
@@ -6898,8 +6917,15 @@ BOOL OpenDisplay(void)
 
     // Another renderer: the built-in terminal's engine, kept over the
     // reopen (CloseConsoleDevice), and its text go.
+    // A console renderer's unit opens empty and the shadow was freed while the
+    // built-in renderer was up: its screen becomes the shadow first, so
+    // ShadowRestore() below replays it (ibmcon: the copper rows get their colours).
     if (!STATE_IS(APP_RENDERER_BUILTIN))
+    {
+        if (vtTerm && !Shadow_Term() && STATE_IS(APP_RENDERER_IBMCON_DEVICE | APP_RENDERER_CONSOLE_DEVICE))
+            Shadow_Adopt(vtTerm, vtGlyphEnc == VT_ENC_CP437, STATE_IS(APP_RENDERER_IBMCON_DEVICE));
         VtClose();
+    }
 
     if (STATE_IS(APP_RENDERER_BUILTIN))
     {

@@ -1,5 +1,6 @@
 /* src/vtpens.c -- see vtpens.h. */
 #include <stddef.h>
+#include <string.h>
 #include "vtpens.h"
 
 ULONG Vt_Xterm256Rgb(int index)
@@ -107,6 +108,29 @@ void Vt_CopperPalette(const UWORD ansi[16], UWORD rgb12[256], UBYTE canon[256])
     }
 }
 
+/* Cells looked at for row->load: the copper's last load lands CA_MAXK - 1
+ * MOVEs of 16 hires pixels into the text at most, before column 16. */
+#define VT_LOAD_CELLS (2 * CA_MAXK)
+
+/* The cell's copper pens, its background before its text (text only when
+ * lit), into row->load behind the *got there, once each: TRUE when every pen
+ * of the row is there. */
+static BOOL LoadPens(struct CaRow *row, WORD *got, UBYTE fg, UBYTE bg, BOOL lit)
+{
+    WORD part, i, j;
+
+    for (part = 0; part < (lit ? 2 : 1); part++)
+        for (i = 0; i < row->n; i++)
+            if (row->col[i] == (part ? fg : bg))
+            {
+                for (j = 0; j < *got && row->load[j] != i; j++)
+                    ;
+                if (j == *got)
+                    row->load[(*got)++] = (UBYTE)i;
+            }
+    return *got == row->n;
+}
+
 void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
                    const UBYTE canon[256], const UBYTE exact[256], WORD k,
                    struct CaRow *row)
@@ -114,7 +138,7 @@ void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
     static UWORD weight[256];           /* all 0 between calls */
     UBYTE used[256];
     UWORD cnt[256];
-    WORD i, nUsed = 0;
+    WORD i, nUsed = 0, got = 0;
 
     for (i = 0; i < n; i++)
     {
@@ -140,6 +164,14 @@ void Vt_RowColours(const vt_term *t, const vt_cell *cells, int n, BOOL steady,
     ca_assign(cnt, NULL, nUsed, k, row);
     for (i = 0; i < row->n; i++)
         row->col[i] = used[row->col[i]];
+    for (i = 0; i < n && i < VT_LOAD_CELLS; i++)
+    {
+        vt_color fg, bg;
+        BOOL lit = CellColours(t, cells[i], steady, &fg, &bg);
+
+        if (LoadPens(row, &got, canon[Vt_ColourIndex(fg)], canon[Vt_ColourIndex(bg)], lit))
+            break;
+    }
 }
 
 static WORD Distance12(UWORD a, UWORD b)
@@ -173,9 +205,9 @@ UBYTE Vt_NearestPen(const UWORD *shown, WORD n, UWORD rgb12, WORD not)
 #define CONSOLE_REVERSE   0x20
 #define CONSOLE_BLINK     0x40
 
-BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, UBYTE *fg, UBYTE *bg)
+BOOL Vt_ConsoleCell(const UBYTE cell[4], BOOL ice, BOOL selected, UBYTE *fg, UBYTE *bg)
 {
-    BOOL reverse = (cell[3] & CONSOLE_REVERSE) != 0;
+    BOOL reverse = ((cell[3] & CONSOLE_REVERSE) != 0) != selected;
 
     *fg = cell[reverse ? 2 : 1] & 15;
     *bg = cell[reverse ? 1 : 2] & 15;
@@ -200,7 +232,7 @@ void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256
             a1 = cells[1];
             a2 = cells[2];
             a3 = cells[3];
-            ours = Vt_ConsoleCell(cells, ice, &fg, &bg);
+            ours = Vt_ConsoleCell(cells, ice, FALSE, &fg, &bg);
             text = &cnt[canon[fg]];
             paper = &cnt[canon[bg]];
         }
@@ -210,6 +242,19 @@ void Vt_ConsoleCount(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256
         if (cells[0] != ' ' || (a3 & CONSOLE_UNDERLINE))
             ++*text;
     }
+}
+
+void Vt_ConsoleLoadOrder(const UBYTE *cells, WORD n, BOOL ice, const UBYTE canon[256],
+                         struct CaRow *row)
+{
+    UBYTE fg, bg;
+    WORD i, got = 0;
+
+    memset(row->load, 0, sizeof(row->load));
+    for (i = 0; i < n && i < VT_LOAD_CELLS; i++, cells += 4)
+        if (Vt_ConsoleCell(cells, ice, FALSE, &fg, &bg)
+            && LoadPens(row, &got, canon[fg], canon[bg], cells[0] != ' ' || (cells[3] & CONSOLE_UNDERLINE)))
+            break;
 }
 
 void Vt_KeepCopperPens(struct CaRow *row, const WORD pen[], const UBYTE *pens)

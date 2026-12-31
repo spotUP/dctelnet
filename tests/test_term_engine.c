@@ -464,6 +464,11 @@ WORD ca_lit(const ca_win *c, WORD y) { return c->row[y].n != 0; }
 WORD ca_flipped(ca_win *c) { (void)c; return 0; }
 void ca_close(ca_win *c) { (void)c; }
 
+/* No console renderer was up before: no page to take over. The hand-over
+ * itself is tested in test_vtshadow.c. */
+static vt_term *Shadow_Term(void) { return NULL; }
+static BOOL Shadow_HandOver(vt_term *dst) { (void)dst; return FALSE; }
+
 #include "../src/vtbuiltin.c"
 #undef vt_write
 #undef vt_flush

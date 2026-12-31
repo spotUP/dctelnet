@@ -921,10 +921,12 @@ Options and Settings nodes describe the same items under their 1.x names.
   ANSI Music               Play ANSI music (GW-BASIC PLAY rules). On by
                            default.
   iCE Colours              On (default): the blink attribute makes the
-                           background bright. Off: blink is ignored and
-                           the cell is drawn as the host sent it. The
-                           Built-in renderer follows this item; it is
-                           not checked for the other renderers.
+                           background bright. Off: Built-in draws the
+                           cell without blink, ibmcon.device lets it
+                           blink. Works in the Built-in and ibmcon.device
+                           renderers. In ibmcon.device a host can also
+                           switch it (CSI ?33h and ?33l), until you pick
+                           the item, connect or the display reopens.
   Local Echo, Swap BackSpace & Del keys, Return key send CR+LF, VT Keys
   Packet Window
   Scrollback History      (key E) Switch the scrollback on or off. With

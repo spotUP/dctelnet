@@ -108,6 +108,7 @@ static void test_a_row_of_256_colours_on_4_pens(void)
         Vt_RowColours(t, c, n, TRUE, canon, exact, 3, &row);
         assert(row.n == 3);
         assert(row.col[0] == 21 && row.col[1] == 196 && row.col[2] == 46);  /* 6, 4 and 2; dark green 1 */
+        assert(row.load[0] == 1 && row.load[1] == 0 && row.load[2] == 2);  /* by column: 196, 21, 46 */
     }
     vt_free(t);
 
@@ -148,17 +149,85 @@ static void test_ibmcon_cells_for_the_copper(void)
     Vt_ConsoleCount(cells, 6, TRUE, canon, cnt);
     assert(cnt[3] == 1 && cnt[5] == 2);
 
-    assert(Vt_ConsoleCell(cells + 12, FALSE, &fg, &bg) && fg == 1 && bg == 12);
-    assert(!Vt_ConsoleCell(cells + 16, FALSE, &fg, &bg));
-    assert(Vt_ConsoleCell(cells + 16, TRUE, &fg, &bg) && fg == 3 && bg == 5);
+    assert(Vt_ConsoleCell(cells + 12, FALSE, FALSE, &fg, &bg) && fg == 1 && bg == 12);
+    assert(!Vt_ConsoleCell(cells + 16, FALSE, FALSE, &fg, &bg));
+    assert(Vt_ConsoleCell(cells + 16, TRUE, FALSE, &fg, &bg) && fg == 3 && bg == 5);
+}
+
+/* rig 6 run 3 (LeftEdge 40): the first glyph showed its pen's stock colour when the row's first coloured column sat on
+ * a pen loaded after the others. Run 7: a third colour's pen loaded too late for column 3. The copper loads the pens in
+ * row.load's order. */
+static void test_the_pens_load_in_the_order_the_columns_show_them(void)
+{
+    static const UBYTE plain[] = {
+        ' ', 7, 0, 0,           /* nothing coloured: grey on black, no copper colour */
+        'p', 2, 0, 0,           /* the first coloured column: text 2 */
+        'l', 5, 0, 0
+    }, paper[] = {
+        ' ', 2, 5, 0,           /* a space: its background 5 shows, its text does not */
+        'x', 2, 0, 0
+    }, page1[] = {              /* label 7, text 1, black on 2: ranked 2, 1, 7 */
+        '1', 7, 0, 0,
+        ' ', 7, 0, 0,
+        'T', 1, 0, 0,
+        'B', 0, 2, 0
+    };
+    UBYTE canon[256], far[4 * 40];
+    struct CaRow row = { 2, { 5, 2 }, { 0 } }, three = { 3, { 2, 1, 7 }, { 0 } };
+    int i;
+
+    for (i = 0; i < 256; i++)
+        canon[i] = (UBYTE)i;
+    Vt_ConsoleLoadOrder(plain, 3, FALSE, canon, &row);
+    assert(row.load[0] == 1 && row.load[1] == 0);
+    Vt_ConsoleLoadOrder(paper, 2, FALSE, canon, &row);
+    assert(row.load[0] == 0 && row.load[1] == 1);
+    Vt_ConsoleLoadOrder(page1, 4, FALSE, canon, &three);
+    assert(three.load[0] == 2 && three.load[1] == 1 && three.load[2] == 0);
+    for (i = 0; i < 40; i++)    /* a colour past every load's landing place moves nothing */
+        memcpy(far + 4 * i, i < 39 ? plain : plain + 4, 4);
+    Vt_ConsoleLoadOrder(far, 40, FALSE, canon, &row);
+    assert(row.load[0] == 0 && row.load[1] == 0);
+    row.n = 0;
+    Vt_ConsoleLoadOrder(plain, 3, FALSE, canon, &row);
+    assert(row.load[0] == 0);   /* no copper colour: pen 0 */
+}
+
+/* COPPER-SELECTION: a selected cell shows its own two colours swapped, in the
+ * pens its copper row has for them. The old COMPLEMENT fill took pens 1 and 2
+ * to 14 and 13, which this row's copper made the same white: white on white. */
+static void test_a_selected_cell_swaps_its_colours_on_a_copper_row(void)
+{
+    static const UBYTE cell[4] = { 'B', 15, 4, 0 }, reversed[4] = { 'B', 15, 4, 0x20 };
+    UWORD shown[16], rgb12[256];
+    UBYTE cache[256], fg, bg, f, b;
+    int i;
+
+    for (i = 0; i < 16; i++)
+        shown[i] = 0x888;
+    shown[1] = 0xFFF;                   /* the copper's pens on this row */
+    shown[2] = 0x00A;
+    shown[13] = shown[14] = 0xFFF;      /* 2 ^ 15 and 1 ^ 15 */
+    for (i = 0; i < 256; i++)
+        rgb12[i] = 0x888;
+    rgb12[15] = 0xFFF;
+    rgb12[4] = 0x00A;
+    memset(cache, 0xFF, sizeof(cache));
+    assert(shown[1 ^ 15] == shown[2 ^ 15]);     /* what the complement showed */
+
+    assert(Vt_ConsoleCell(cell, FALSE, TRUE, &fg, &bg) && fg == 4 && bg == 15);
+    Vt_RowPens(shown, 16, rgb12, cache, fg, bg, &f, &b);
+    assert(f != b && shown[f] == 0x00A && shown[b] == 0xFFF);
+    assert(Vt_ConsoleCell(cell, FALSE, FALSE, &fg, &bg) && fg == 15 && bg == 4);
+    assert(Vt_ConsoleCell(reversed, FALSE, TRUE, &fg, &bg) && fg == 15 && bg == 4);
 }
 
 static void test_a_row_keeps_the_pens_of_its_colours(void)
 {
     static const UBYTE pens[4] = { 4, 5, 6, 7 };
     static const WORD swapped[4] = { 5, 4, 6, -1 }, gone[2] = { 7, 4 }, none[4] = { -1, -1, -1, -1 };
-    struct CaRow row = { 4, { 1, 2, 3, 12 } };
-    struct CaRow two = { 2, { 9, 10 } };
+    struct CaRow row = { 4, { 1, 2, 3, 12 }, { 0 } };
+    struct CaRow two = { 2, { 9, 10 }, { 0 } };
 
     Vt_KeepCopperPens(&row, none, pens);        /* a new row: by rank */
     assert(row.n == 4 && row.col[0] == 1 && row.col[1] == 2 && row.col[2] == 3 && row.col[3] == 12);
@@ -183,7 +252,9 @@ int main(void)
 {
     test_a_row_with_the_same_colours_keeps_the_pens_found();
     test_a_row_keeps_the_pens_of_its_colours();
+    test_a_selected_cell_swaps_its_colours_on_a_copper_row();
     test_ibmcon_cells_for_the_copper();
+    test_the_pens_load_in_the_order_the_columns_show_them();
     test_a_row_of_256_colours_on_4_pens();
     test_count_pens_for_the_copper();
     test_xterm_table_matches_the_engine();

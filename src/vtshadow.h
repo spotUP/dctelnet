@@ -12,7 +12,8 @@
  * (Ansi_ScreenRow, the Save Screen writer), the cursor last.
  *
  * The built-in renderer keeps its own engine (vtbuiltin.c) and has no
- * shadow; XEM has none either. */
+ * shadow: the screen moves over on a switch (Shadow_Adopt, Shadow_HandOver).
+ * XEM has none either. */
 #ifndef VTSHADOW_H
 #define VTSHADOW_H
 
@@ -32,18 +33,39 @@ void Shadow_Feed(const UBYTE *data, long len);
  * engine; then it is resized to the grid (vtcon's vt_resize: the rows from
  * the cursor's up are kept) and, when it holds any text, replayed through
  * write. Switching between the two console renderers carries the screen
- * into an engine of the new dialect. Returns TRUE when it replayed. */
-BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
+ * into an engine of the new dialect. ibmcon.device gets the iCE Colours
+ * setting (CSI ?33) first, console.device has no such mode. Returns TRUE when
+ * it replayed. */
+BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows, BOOL ice,
                           ShadowWriteFn write, void *user);
 
+/* iCE Colours changed while ibmcon.device is open: CSI ?33, then the rows with
+ * blinking or bright background cells again (ibmcon.device fixes a cell's
+ * background when it draws it), the other rows as they are. */
+void Shadow_SetIce(BOOL ice, ShadowWriteFn write, void *user);
+
 /* The program ends: the engine goes. */
+/* The built-in renderer is left for a console renderer: its engine's screen
+ * (cells and cursor) becomes the shadow in that renderer's dialect (cp437:
+ * ibmcon), so the next Shadow_DisplayOpened() replays it. src is only read: no probe, whose
+ * reply would reach the BBS, is written to it. srcCp437: src draws its
+ * characters with a CP437 font, so they go over as CP437 bytes, else Latin-1. */
+BOOL Shadow_Adopt(vt_term *src, BOOL srcCp437, BOOL cp437);
+
+/* The other way: a console renderer is left for the built-in one. The shadow's
+ * screen (cells, cursor, pen) is drawn into dst, the new built-in engine,
+ * before Shadow_DisplayOpened(ROUTE_BUILTIN) frees the shadow. dst's character
+ * set must read the shadow's bytes as the font shows them. FALSE when there is
+ * no shadow or nothing on it. */
+BOOL Shadow_HandOver(vt_term *dst);
+
 void Shadow_Close(void);
 
 /* A shadow engine: cols x rows, no scrollback, the amiga (console.device) or
  * pcansi (ibmcon, cp437) personality, music off, replies dropped. */
 vt_term *Shadow_NewTerm(int cols, int rows, BOOL cp437);
 
-/* The live engine (tests), NULL without one. */
+/* The live engine, NULL without one. */
 vt_term *Shadow_Term(void);
 
 /* t's screen as an escape stream that draws it on an empty console: wrap off,

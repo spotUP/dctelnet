@@ -21,8 +21,8 @@ ifneq ($(HOST_ID),$(shell cat .host-id 2>/dev/null))
 $(shell rm -f $(TESTS) ansimusic_dump; echo '$(HOST_ID)' > .host-id)
 endif
 
-.PHONY: all clean check-encoding check-fonts check-currenttime-null check-stack check-statics check-petscii-reopen check-local-echo-menu check-debug-stack check-icons check-ansimusic check-ssh-terminal check-petscii-termtype check-petscii-font-builtin check-label-gap check-font-cancel check-welcome-kept-text check-build-hash
-all: $(TESTS) check-encoding check-fonts check-currenttime-null check-stack check-statics check-petscii-reopen check-local-echo-menu check-debug-stack check-icons check-ansimusic check-ssh-terminal check-petscii-termtype check-label-gap check-font-cancel check-welcome-kept-text
+.PHONY: all clean check-encoding check-fonts check-currenttime-null check-stack check-statics check-petscii-reopen check-local-echo-menu check-debug-stack check-icons check-ansimusic check-ssh-terminal check-petscii-termtype check-petscii-font-builtin check-label-gap check-font-cancel check-welcome-kept-text check-ice-menu check-build-hash
+all: $(TESTS) check-encoding check-fonts check-currenttime-null check-stack check-statics check-petscii-reopen check-local-echo-menu check-debug-stack check-icons check-ansimusic check-ssh-terminal check-petscii-termtype check-label-gap check-font-cancel check-welcome-kept-text check-ice-menu
 	@for t in $(TESTS); do echo "--- $$t ---"; ./$$t || exit 1; done
 
 # Check the file are standard printable ASCII or ISO-8859
@@ -143,6 +143,17 @@ check-welcome-kept-text:
 	@cd ../src && if ! LC_ALL=C grep --text --after-context=3 'if ((PETSCII_SESSION() != 0) != displayIsPetscii)' DCTelnet.c | LC_ALL=C grep --text --quiet 'VtClose();' \
 		|| ! LC_ALL=C grep --text --after-context=4 'if ((PETSCII_SESSION() != 0) != displayIsPetscii)' DCTelnet.c | LC_ALL=C grep --text --quiet 'Shadow_Close();'; then \
 		echo "ERROR: DCTelnet.c OpenDisplay() must drop the kept engine (VtClose) and the shadow (Shadow_Close) when the PETSCII mode changes."; \
+		exit 1; \
+	fi
+
+# Terminal > iCE Colours reaches ibmcon.device: the menu item and the start and
+# end of an entry's session call IceToConsole, and an opened display gets the
+# setting from ShadowRestore (host tests cannot link DCTelnet.c).
+check-ice-menu:
+	@cd ../src && if ! LC_ALL=C grep --text --after-context=3 'case MENU_ICE_COLOURS:' DCTelnet.c | LC_ALL=C grep --text --quiet 'IceToConsole();' \
+		|| [ "$$(LC_ALL=C grep --text --before-context=2 'handBaseline = prefs;' DCTelnet.c | LC_ALL=C grep --text --count 'IceToConsole();')" != 2 ] \
+		|| ! LC_ALL=C grep --text --quiet 'Shadow_DisplayOpened(.*prefs.Blink == BLINK_ICE' DCTelnet.c; then \
+		echo "ERROR: DCTelnet.c must send iCE Colours to ibmcon.device (IceToConsole, ShadowRestore)."; \
 		exit 1; \
 	fi
 

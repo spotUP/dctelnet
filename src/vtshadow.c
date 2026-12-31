@@ -147,11 +147,17 @@ static size_t PenSgr(vt_term *t, char *out)
     return Ansi_PutSgr(((ULONG)fg << 16) | ((ULONG)bg << 8) | flags, FALSE, out);
 }
 
-long Shadow_Serialize(vt_term *t, BOOL cp437, ShadowWriteFn write, void *user)
+/* probe: ask t for its autowrap mode and pen (DECRQM, DECRQSS). Off for an
+ * engine whose replies go to the BBS: autowrap is then taken as on, the pen
+ * as the default. blinkOnly: only the rows with a blinking or bright
+ * background cell, over what the console shows (no clear). */
+static long SerializeScreen(vt_term *t, BOOL cp437, BOOL probe, BOOL blinkOnly, ShadowWriteFn write, void *user)
 {
-    static const char head[] = "\033[?7l\033[0m\033[H\033[J";
+    static const char clear[] = "\033[?7l\033[0m\033[H\033[J", keep[] = "\033[?7l\033[0m";
+    const char *head = blinkOnly ? keep : clear;
+    long headLen = blinkOnly ? (long)sizeof(keep) - 1 : (long)sizeof(clear) - 1;
     int cols = vt_cols(t), rows = vt_rows(t), x, y, cx, cy;
-    BOOL wrap = AutowrapOn(t), started = FALSE;
+    BOOL wrap = probe ? AutowrapOn(t) : TRUE, started = FALSE, blinks;
     ULONG attr = ANSI_ATTR_RESET;
     UBYTE *cells = (UBYTE *)malloc((size_t)cols * 4);
     char *buf = (char *)malloc((size_t)cols * 24 + 32);
@@ -171,6 +177,7 @@ long Shadow_Serialize(vt_term *t, BOOL cp437, ShadowWriteFn write, void *user)
         const vt_cell *row = vt_row(t, y, &n);
         size_t len;
 
+        blinks = FALSE;
         for (x = 0; x < cols; x++)
         {
             if (x < n)
@@ -179,31 +186,36 @@ long Shadow_Serialize(vt_term *t, BOOL cp437, ShadowWriteFn write, void *user)
             {
                 cells[x * 4] = ' '; cells[x * 4 + 1] = 7; cells[x * 4 + 2] = 0; cells[x * 4 + 3] = 0;
             }
+            if ((cells[x * 4 + 3] & 0x40) || cells[x * 4 + 2] >= 8)
+                blinks = TRUE;
         }
+        if (blinkOnly && !blinks)
+            continue;
         pos = sprintf(buf, "\033[%d;1H", y + 1);
         len = Ansi_ScreenRow(cells, (UWORD)cols, FALSE, &attr, buf + pos) - 2;  /* no CR LF */
         if (len == 0)
             continue;
         if (!started)
         {
-            write(user, head, (long)sizeof(head) - 1);
-            total += (long)sizeof(head) - 1;
+            write(user, head, headLen);
+            total += headLen;
             started = TRUE;
         }
         write(user, buf, (long)(pos + len));
         total += (long)(pos + len);
     }
-    if (started || cx != 0 || cy != 0)
+    if (started || (!blinkOnly && (cx != 0 || cy != 0)))
     {
         int m;
 
         if (!started)
         {
-            write(user, head, (long)sizeof(head) - 1);
-            total += (long)sizeof(head) - 1;
+            write(user, head, headLen);
+            total += headLen;
         }
         m = sprintf(tail, "\033[0m\033[%d;%dH%s", cy + 1, cx + 1, wrap ? "\033[?7h" : "");
-        m += (int)PenSgr(t, tail + m);      /* last: the BBS's pen holds again */
+        if (probe)
+            m += (int)PenSgr(t, tail + m);  /* last: the BBS's pen holds again */
         write(user, tail, m);
         total += m;
     }
@@ -212,12 +224,68 @@ long Shadow_Serialize(vt_term *t, BOOL cp437, ShadowWriteFn write, void *user)
     return total;
 }
 
+long Shadow_Serialize(vt_term *t, BOOL cp437, ShadowWriteFn write, void *user)
+{
+    return SerializeScreen(t, cp437, TRUE, FALSE, write, user);
+}
+
 static void FeedInto(void *user, const char *data, long len)
 {
     vt_write((vt_term *)user, (const vt_u8 *)data, len);
 }
 
-BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
+/* Into console.device's dialect: 0x80-0x9F are control codes there and would
+ * move the rest of the row. The stream's own sequences are 7-bit, so such a
+ * byte is always a character. */
+static void FeedConsole(void *user, const char *data, long len)
+{
+    while (len-- > 0)
+    {
+        vt_u8 b = (vt_u8)*data++;
+
+        if (b >= 0x80 && b <= 0x9F)
+            b = '?';
+        vt_write((vt_term *)user, &b, 1);
+    }
+}
+
+BOOL Shadow_Adopt(vt_term *src, BOOL srcCp437, BOOL cp437)
+{
+    Shadow_Close();
+    shadow = Shadow_NewTerm(vt_cols(src), vt_rows(src), cp437);
+    shadowCp437 = cp437;
+    if (shadow)
+        SerializeScreen(src, srcCp437, FALSE, FALSE, cp437 ? FeedInto : FeedConsole, shadow);
+    return shadow != NULL;
+}
+
+BOOL Shadow_HandOver(vt_term *dst)
+{
+    if (!shadow)
+        return FALSE;
+    vt_resize(shadow, vt_cols(dst), vt_rows(dst));
+    return Shadow_Serialize(shadow, shadowCp437, FeedInto, dst) > 0;
+}
+
+/* CSI ?33 to the console, kept from the shadow, which has no such mode. */
+static void WriteIce(BOOL ice, ShadowWriteFn write, void *user)
+{
+    replaying = TRUE;
+    write(user, ice ? "\033[?33h" : "\033[?33l", 6);
+    replaying = FALSE;
+}
+
+void Shadow_SetIce(BOOL ice, ShadowWriteFn write, void *user)
+{
+    WriteIce(ice, write, user);
+    if (!shadow)
+        return;
+    replaying = TRUE;
+    SerializeScreen(shadow, shadowCp437, TRUE, TRUE, write, user);
+    replaying = FALSE;
+}
+
+BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows, BOOL ice,
                           ShadowWriteFn write, void *user)
 {
     BOOL cp437 = route == ROUTE_IBMCON, done;
@@ -226,9 +294,11 @@ BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
         return FALSE;               /* iconified: nothing is shown, the shadow keeps going */
     if (route != ROUTE_CONSOLE && route != ROUTE_IBMCON)
     {
-        Shadow_Close();             /* the built-in renderer keeps its own engine */
+        Shadow_Close();             /* the built-in engine took its screen (Shadow_HandOver) */
         return FALSE;
     }
+    if (cp437)
+        WriteIce(ice, write, user);     /* a new unit starts with iCE off; before the replay's SGR 5 */
     if (!shadow)
     {
         shadow = Shadow_NewTerm(cols, rows, cp437);
@@ -240,7 +310,7 @@ BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
         vt_term *next = Shadow_NewTerm(vt_cols(shadow), vt_rows(shadow), cp437);
 
         if (next)
-            Shadow_Serialize(shadow, shadowCp437, FeedInto, next);
+            Shadow_Serialize(shadow, shadowCp437, cp437 ? FeedInto : FeedConsole, next);
         vt_free(shadow);
         shadow = next;
         shadowCp437 = cp437;

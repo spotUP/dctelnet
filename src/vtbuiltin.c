@@ -1763,7 +1763,8 @@ static void VtRedraw(void);
 static void VtApplyScrollback(void);
 
 /* TRUE when the last VtOpen() kept the live engine and drew its cells again
- * (a display reopen); FALSE when it made a blank one. OpenDisplay() writes
+ * (a display reopen) or took over a console renderer's screen; FALSE when it
+ * made a blank one. OpenDisplay() writes
  * its welcome screen, which starts with a form feed that clears, only on a
  * blank terminal. */
 static BOOL vtKeptText;
@@ -1789,6 +1790,24 @@ static void VtSetAspect(void)
         }
     }
     vt_set_pixel_aspect(vtTerm, rx, ry);
+}
+
+/* A console renderer was up before: its screen (vtshadow.h) into the new
+ * engine. The bytes are read in the font's encoding, so each keeps its glyph
+ * even where the site's own character set is UTF-8. */
+static BOOL VtTakeShadow(void)
+{
+    BOOL kept;
+
+    if (!Shadow_Term())
+        return FALSE;           /* nothing to take over: no draw, no cursor yet */
+    VtSyncCursor();
+    vt_set_charset(vtTerm, vtGlyphEnc == VT_ENC_CP437 ? VT_CS_CP437 : VT_CS_LATIN1);
+    VtParseBegin();
+    kept = Shadow_HandOver(vtTerm);
+    VtParseEnd();
+    VtApplyPersonality();       /* the site's character set again */
+    return kept;
 }
 
 /* The terminal for the grid term_init_area() has just laid out (and
@@ -1846,6 +1865,7 @@ static int VtOpen(void)
     vt_set_image_rgb_copy(vtTerm, vtPicPens);
     VtSetAspect();
     VtApplyPersonality();
+    vtKeptText = VtTakeShadow();    /* before RIP On: this is text */
     VtApplyRipMode();
     vt_set_download_sink(vtTerm, VtDownload_Sink, vtDlHost);   /* inline=0 files: Download Path/<host>/<name> */
     vt_set_image_decoder(vtTerm, NULL, VtFileFree);             /* no PNG decoder; frees what VtFileRead gave */
