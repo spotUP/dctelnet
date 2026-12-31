@@ -33,9 +33,16 @@ void Shadow_Feed(const UBYTE *data, long len);
  * engine; then it is resized to the grid (vtcon's vt_resize: the rows from
  * the cursor's up are kept) and, when it holds any text, replayed through
  * write. Switching between the two console renderers carries the screen
- * into an engine of the new dialect. Returns TRUE when it replayed. */
-BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows,
+ * into an engine of the new dialect. ibmcon.device gets the iCE Colours
+ * setting (CSI ?33) first, console.device has no such mode. Returns TRUE when
+ * it replayed. */
+BOOL Shadow_DisplayOpened(enum RendererRoute route, int cols, int rows, BOOL ice,
                           ShadowWriteFn write, void *user);
+
+/* iCE Colours changed while ibmcon.device is open: CSI ?33, then the rows with
+ * blinking or bright background cells again (ibmcon.device fixes a cell's
+ * background when it draws it), the other rows as they are. */
+void Shadow_SetIce(BOOL ice, ShadowWriteFn write, void *user);
 
 /* The program ends: the engine goes. */
 /* The built-in renderer is left for a console renderer: its engine's screen

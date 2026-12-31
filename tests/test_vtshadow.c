@@ -151,16 +151,16 @@ static void test_a_display_reopen_on_a_console_renderer_replays_the_screen(void)
 
     Shadow_Close();
     s.len = 0; s.calls = 0;
-    assert(!Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, SinkWrite, &s) && Shadow_Term() && s.calls == 0);
+    assert(!Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, TRUE, SinkWrite, &s) && Shadow_Term() && s.calls == 1);    /* CSI ?33h only */
     Shadow_Feed((const UBYTE *)fixture, (long)sizeof(fixture) - 1);
     /* Tool Bar on: CloseDisplay, OpenDisplay -> the new unit gets the screen. */
-    assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, FeedBack, &s) && s.calls > 0);
+    assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, TRUE, FeedBack, &s) && s.calls > 2);
     shown = Replayed(&s, TRUE, 80, 25);
     assert_same_screen(ref, shown, TRUE);
     assert_same_screen(ref, Shadow_Term(), TRUE);   /* its own replay did not go back in */
     vt_free(shown);
     /* Iconified: nothing drawn, the shadow stays. */
-    assert(!Shadow_DisplayOpened(ROUTE_NONE, 80, 25, SinkWrite, &s) && Shadow_Term());
+    assert(!Shadow_DisplayOpened(ROUTE_NONE, 80, 25, TRUE, SinkWrite, &s) && Shadow_Term());
     vt_free(ref);
 }
 
@@ -171,11 +171,11 @@ static void test_a_reopen_in_another_display_mode_replays_nothing(void)
     static struct Sink s;
 
     Shadow_Close();
-    Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, SinkWrite, &s);
+    Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, TRUE, SinkWrite, &s);
     Shadow_Feed((const UBYTE *)fixture, (long)sizeof(fixture) - 1);
     Shadow_Close();                         /* the mode changed */
     s.len = 0; s.calls = 0;
-    assert(!Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, SinkWrite, &s) && s.calls == 0);
+    assert(!Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, TRUE, SinkWrite, &s) && s.calls == 0);
 }
 
 static void test_switching_to_built_in_frees_the_shadow_and_replays_nothing(void)
@@ -183,12 +183,12 @@ static void test_switching_to_built_in_frees_the_shadow_and_replays_nothing(void
     static struct Sink s;
 
     Shadow_Close();
-    Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, SinkWrite, &s);
+    Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, TRUE, SinkWrite, &s);
     Shadow_Feed((const UBYTE *)fixture, (long)sizeof(fixture) - 1);
     s.len = 0; s.calls = 0;
-    assert(!Shadow_DisplayOpened(ROUTE_BUILTIN, 80, 25, SinkWrite, &s) && s.calls == 0 && !Shadow_Term());
+    assert(!Shadow_DisplayOpened(ROUTE_BUILTIN, 80, 25, TRUE, SinkWrite, &s) && s.calls == 0 && !Shadow_Term());
     Shadow_Feed((const UBYTE *)"x", 1);             /* no engine: nothing happens */
-    assert(!Shadow_DisplayOpened(ROUTE_XEM, 80, 25, SinkWrite, &s) && s.calls == 0 && !Shadow_Term());
+    assert(!Shadow_DisplayOpened(ROUTE_XEM, 80, 25, TRUE, SinkWrite, &s) && s.calls == 0 && !Shadow_Term());
 }
 
 static void test_ibmcon_to_console_device_carries_the_screen_over(void)
@@ -198,10 +198,10 @@ static void test_ibmcon_to_console_device_carries_the_screen_over(void)
     vt_term *shown;
 
     Shadow_Close();
-    Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, SinkWrite, &s);
+    Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, TRUE, SinkWrite, &s);
     Shadow_Feed((const UBYTE *)text, (long)sizeof(text) - 1);
     s.len = 0;
-    assert(Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, SinkWrite, &s));
+    assert(Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, TRUE, SinkWrite, &s));
     shown = Replayed(&s, FALSE, 80, 25);
     assert(CellChar(shown, 0, 0, FALSE) == 'h' && CellChar(shown, 4, 2, FALSE) == 'w');
     vt_free(shown);
@@ -218,19 +218,19 @@ static void test_a_new_grid_size_resizes_before_the_replay(void)
     char line[16];
 
     Shadow_Close();
-    Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, SinkWrite, &s);
+    Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, TRUE, SinkWrite, &s);
     for (i = 1; i <= 25; i++)
     {
         int n = sprintf(line, "\033[%d;1HL%d", i, i);
         Shadow_Feed((const UBYTE *)line, n);
     }
     s.len = 0;
-    assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 32, SinkWrite, &s));
+    assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 32, TRUE, SinkWrite, &s));
     shown = Replayed(&s, TRUE, 80, 32);
     assert(vt_rows(Shadow_Term()) == 32 && CellChar(shown, 1, 0, TRUE) == '1');
     vt_free(shown);
     s.len = 0;
-    assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 20, SinkWrite, &s));
+    assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 20, TRUE, SinkWrite, &s));
     shown = Replayed(&s, TRUE, 80, 20);
     /* The cursor was on L25 (row 24): the bottom 20 rows stay, L6 on top. */
     assert(CellChar(shown, 0, 0, TRUE) == 'L' && CellChar(shown, 1, 0, TRUE) == '6');
@@ -287,9 +287,9 @@ static void test_the_replay_ends_with_the_pen_the_bbs_last_set(void)
 
         Shadow_Close();
         s.len = 0; s.calls = 0;
-        assert(!Shadow_DisplayOpened(cp437 ? ROUTE_IBMCON : ROUTE_CONSOLE, 80, 25, SinkWrite, &s));
+        assert(!Shadow_DisplayOpened(cp437 ? ROUTE_IBMCON : ROUTE_CONSOLE, 80, 25, TRUE, SinkWrite, &s));
         Shadow_Feed((const UBYTE *)art, (long)sizeof(art) - 1);
-        assert(Shadow_DisplayOpened(cp437 ? ROUTE_IBMCON : ROUTE_CONSOLE, 80, 25, SinkWrite, &s));
+        assert(Shadow_DisplayOpened(cp437 ? ROUTE_IBMCON : ROUTE_CONSOLE, 80, 25, TRUE, SinkWrite, &s));
         console = Shadow_NewTerm(80, 25, cp437);        /* the new unit, fed the replay... */
         vt_write(console, (const vt_u8 *)s.buf, s.len);
         vt_write(console, (const vt_u8 *)"X", 1);        /* ...then the BBS's next text */
@@ -328,10 +328,10 @@ static void test_switching_built_in_to_ibmcon_replays_the_coloured_screen(void)
     builtinReplies = 0;
 
     Shadow_Close();
-    assert(!Shadow_DisplayOpened(ROUTE_BUILTIN, 80, 25, SinkWrite, &s) && !Shadow_Term());
+    assert(!Shadow_DisplayOpened(ROUTE_BUILTIN, 80, 25, TRUE, SinkWrite, &s) && !Shadow_Term());
     assert(Shadow_Adopt(builtin, TRUE, TRUE));            /* OpenDisplay, before VtClose */
     s.len = 0; s.calls = 0;
-    assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, SinkWrite, &s));
+    assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, TRUE, SinkWrite, &s));
     assert(builtinReplies == 0);
     shown = Replayed(&s, TRUE, 80, 25);
     assert_same_screen(builtin, shown, TRUE);
@@ -359,7 +359,7 @@ static void test_switching_to_built_in_and_back_keeps_the_page(void)
         memset(&cb, 0, sizeof(cb));
         cb.reply = BuiltinReply;
         Shadow_Close();
-        Shadow_DisplayOpened(route, 80, 25, SinkWrite, &s);
+        Shadow_DisplayOpened(route, 80, 25, TRUE, SinkWrite, &s);
         Shadow_Feed((const UBYTE *)off, (long)sizeof(off) - 1);
         Shadow_Feed((const UBYTE *)fixture, (long)sizeof(fixture) - 1);
         vt_write(ref, (const vt_u8 *)off, (long)sizeof(off) - 1);
@@ -374,20 +374,20 @@ static void test_switching_to_built_in_and_back_keeps_the_page(void)
         }
         builtinReplies = 0;
         assert(Shadow_HandOver(builtin));           /* VtOpen, before the shadow goes */
-        assert(!Shadow_DisplayOpened(ROUTE_BUILTIN, 80, 25, SinkWrite, &s));
+        assert(!Shadow_DisplayOpened(ROUTE_BUILTIN, 80, 25, TRUE, SinkWrite, &s));
         assert(!Shadow_Term() && builtinReplies == 0);
         assert_same_screen(ref, builtin, cp437);
 
         assert(Shadow_Adopt(builtin, cp437, cp437));       /* and back */
         s.len = 0; s.calls = 0;
-        assert(Shadow_DisplayOpened(route, 80, 25, SinkWrite, &s));
+        assert(Shadow_DisplayOpened(route, 80, 25, TRUE, SinkWrite, &s));
         shown = Replayed(&s, cp437, 80, 25);
         assert_same_screen(ref, shown, cp437);
         vt_free(shown);
 
         Shadow_Close();                             /* a first start: nothing to take */
         assert(!Shadow_HandOver(builtin));
-        Shadow_DisplayOpened(route, 80, 25, SinkWrite, &s);
+        Shadow_DisplayOpened(route, 80, 25, TRUE, SinkWrite, &s);
         assert(!Shadow_HandOver(builtin));          /* an empty screen: the welcome text shows */
         Shadow_Close();
         vt_free(builtin);
@@ -419,11 +419,11 @@ static void test_a_cp437_page_moves_to_console_device_as_its_bytes(void)
         }
         else
         {
-            Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, SinkWrite, &s);
+            Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, TRUE, SinkWrite, &s);
             Shadow_Feed((const UBYTE *)page, (long)sizeof(page) - 1);
         }
         s.len = 0; s.calls = 0;
-        assert(Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, SinkWrite, &s));
+        assert(Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, TRUE, SinkWrite, &s));
         shown = Replayed(&s, FALSE, 80, 25);
         for (x = 0; x < (int)sizeof(want) - 1; x++)
         {
@@ -441,8 +441,81 @@ static void test_a_cp437_page_moves_to_console_device_as_its_bytes(void)
     }
 }
 
+/* Terminal > iCE Colours in ibmcon.device: the unit starts with iCE off and
+ * fixes a cell's background when it draws it, so the mode goes first, on a new
+ * page and before a replay, and a menu pick draws the blinking rows again. */
+static void test_the_ice_colours_setting_reaches_ibmcon(void)
+{
+    static struct Sink s;
+    static const char page[] = "\033[2J\033[1;1Hplain\033[3;1H\033[5;44mBLINK\033[0m\033[4;1H\033[104mBRIGHT\033[0m"
+                               "\033[5;1H\033[38;5;196mred\033[0m\033[7;9H\033[33m";
+    vt_term *ref = Fed(TRUE, page, (long)sizeof(page) - 1), *shown;
+    int ice;
+
+    for (ice = 0; ice < 2; ice++)
+    {
+        const char *mode = ice ? "\033[?33h" : "\033[?33l";
+
+        Shadow_Close();
+        s.len = 0;
+        assert(!Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, (BOOL)ice, FeedBack, &s));  /* the saved setting */
+        assert(s.len == 6 && !memcmp(s.buf, mode, 6));
+        Shadow_Feed((const UBYTE *)page, (long)sizeof(page) - 1);
+        s.len = 0;
+        assert(Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, (BOOL)ice, FeedBack, &s));   /* a reopen */
+        assert(s.len > 6 && !memcmp(s.buf, mode, 6));
+        /* The menu: the mode, then rows 3 and 4 over the page, nothing cleared. */
+        s.len = 0;
+        Shadow_SetIce((BOOL)ice, FeedBack, &s);
+        assert(s.len > 6 && !memcmp(s.buf, mode, 6));
+        s.buf[s.len] = 0;
+        assert(strstr(s.buf, "BLINK") && strstr(s.buf, "BRIGHT") && !strstr(s.buf, "plain") && !strstr(s.buf, "red")
+               && !strstr(s.buf, "\033[J"));
+        shown = Fed(TRUE, page, (long)sizeof(page) - 1);
+        vt_write(shown, (const vt_u8 *)s.buf, s.len);
+        vt_write(shown, (const vt_u8 *)"X", 1);
+        vt_write(ref, (const vt_u8 *)"\033[7;9HX", 7);
+        {
+            int x, y, n = 0, m = 0;
+
+            for (y = 0; y < 25; y++)
+            {
+                const vt_cell *a = vt_row(ref, y, &n), *b = vt_row(shown, y, &m);
+
+                for (x = 0; x < n && x < m; x++)
+                {
+                    UBYTE ca[4], cb[4];
+
+                    Shadow_Cell(ref, &a[x], TRUE, ca);
+                    Shadow_Cell(shown, &b[x], TRUE, cb);
+                    /* a bright background comes back as blink on the dark one: the same to iCE */
+                    assert(ca[0] == cb[0] && ca[1] == cb[1] && (ca[2] & 7) == (cb[2] & 7));
+                }
+            }
+        }
+        vt_free(shown);
+    }
+    /* A page without blink: only the mode. No page at all: the same. */
+    Shadow_Close();
+    Shadow_DisplayOpened(ROUTE_IBMCON, 80, 25, TRUE, SinkWrite, &s);
+    Shadow_Feed((const UBYTE *)"hello", 5);
+    s.len = 0;
+    Shadow_SetIce(FALSE, SinkWrite, &s);
+    assert(s.len == 6 && !memcmp(s.buf, "\033[?33l", 6));
+    /* console.device, Built-in and XEM have no such mode: nothing is sent. */
+    Shadow_Close();
+    s.calls = 0;
+    Shadow_DisplayOpened(ROUTE_CONSOLE, 80, 25, TRUE, SinkWrite, &s);
+    Shadow_DisplayOpened(ROUTE_BUILTIN, 80, 25, TRUE, SinkWrite, &s);
+    Shadow_DisplayOpened(ROUTE_XEM, 80, 25, TRUE, SinkWrite, &s);
+    Shadow_DisplayOpened(ROUTE_NONE, 80, 25, TRUE, SinkWrite, &s);
+    assert(s.calls == 0);
+    vt_free(ref);
+}
+
 int main(void)
 {
+    test_the_ice_colours_setting_reaches_ibmcon();
     test_a_cp437_page_moves_to_console_device_as_its_bytes();
     test_switching_to_built_in_and_back_keeps_the_page();
     test_switching_built_in_to_ibmcon_replays_the_coloured_screen();

@@ -335,6 +335,7 @@ static BYTE  penTableError = 0;         // io_Error of IBMCMD_SETPENS (IOERR_NOC
 #define IBMCMD_SETPENS 0x7FE0          // ibmcon.device 1.5
 static const UWORD intuitionPens[] = { 0xFFFF };   // SA_Pens: Intuition's own UI pens
 static BOOL isConDeviceOpened = FALSE;
+static void IceToConsole(void);
 static struct IOStdReq *writeConsoleReq = NULL;
 static struct MsgPort  *writeConsoleMP  = NULL;
 struct Menu *mainMenuStrip;
@@ -1200,6 +1201,7 @@ BOOL BeginEntrySession(ULONG settingsId, const struct SiteSettings *entry)
         VtApplyPersonality();            // the Terminal Type of the site or the settings
         VtApplyRip();
     }
+    IceToConsole();
     SyncPetsciiDisplay();
     handBaseline = prefs;
     SyncMenuChecks();
@@ -1288,6 +1290,7 @@ void EndEntrySession(void)
         VtApplyPersonality();            // the Terminal Type of the site or the settings
         VtApplyRip();
     }
+    IceToConsole();
     SyncPetsciiDisplay();
     handBaseline = prefs;
     SyncMenuChecks();
@@ -1729,7 +1732,15 @@ static BOOL ShadowRestore(void)
     UWORD cols, rows;
 
     TerminalGrid(&cols, &rows);
-    return Shadow_DisplayOpened(Renderer_Route(prefs.State), cols, rows, ShadowWrite, NULL);
+    return Shadow_DisplayOpened(Renderer_Route(prefs.State), cols, rows, prefs.Blink == BLINK_ICE, ShadowWrite, NULL);
+}
+
+/* Terminal > iCE Colours to the open ibmcon.device (a newly opened one, now or
+ * with the reopen that waits, gets it from ShadowRestore). A host's own CSI ?33h/l holds until the next call. */
+static void IceToConsole(void)
+{
+    if (SelectionAvailable() && !shouldRestart && !shouldReopenConsole)
+        Shadow_SetIce(prefs.Blink == BLINK_ICE, ShadowWrite, NULL);
 }
 
 // The columns BBS art is drawn for in this font: 40 in the C64 fonts, 132
@@ -5132,6 +5143,7 @@ static void GetWindowMsg(struct Window *wwin)
 
                     case MENU_ICE_COLOURS:
                         prefs.Blink = (item->Flags & CHECKED) ? BLINK_ICE : BLINK_STEADY;
+                        IceToConsole();
                         VtRedraw();
                         break;
 
